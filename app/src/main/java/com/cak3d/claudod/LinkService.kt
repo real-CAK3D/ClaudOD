@@ -159,7 +159,8 @@ class LinkService : Service() {
         view.onTapped = { hideOverlay(); openClaude(this) }
         view.onElsewhere = ::hideOverlay
         view.onFlicked = { hideOverlay(); flicked() }
-        val at = WindowManager.LayoutParams((168 * d).toInt(), (152 * d).toInt(), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+        val (wide, high) = if (scene.isSmall) WIDE * SMALL to HIGH * SMALL else 168f to 152f
+        val at = WindowManager.LayoutParams((wide * d).toInt(), (high * d).toInt(), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.TRANSLUCENT)
         at.gravity = Gravity.BOTTOM or Gravity.END
         try { getSystemService(WindowManager::class.java).addView(view, at); overlay = view } catch (_: Exception) { overlay = null }

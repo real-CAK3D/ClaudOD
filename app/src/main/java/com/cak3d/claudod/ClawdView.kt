@@ -5,9 +5,15 @@ import android.graphics.*
 import android.view.*
 import kotlin.math.*
 
-enum class Scene(val seconds: Float, val words: String) {
-    NEED(8f, "Claude needs you"), DONE(5.5f, "Claude is done"), FAIL(6.5f, "Something went wrong"), THANKS(2.6f, "")
+/** Only when Claude needs you is he large. For news that can wait he is as small as in the Claude app. */
+enum class Scene(val seconds: Float, val words: String, val isSmall: Boolean) {
+    NEED(8f, "Claude needs you", false), DONE(5.5f, "Claude is done", true), FAIL(6.5f, "Something went wrong", true), THANKS(2.6f, "", false)
 }
+
+/** One of his pixels in the Claude app, in dp, and how many of them there have to be around him for his jumps, hat and sparks. */
+const val SMALL = 4f / 3
+const val WIDE = 48
+const val HIGH = 40
 
 /** Clawd, who comes up from the lower edge of whatever this is, does his thing and goes down again. */
 class ClawdView(c: Context, private val scene: Scene, private val costume: Costume, private val words: Boolean, private val isCalm: Boolean = false, private val loops: Boolean = false) : View(c) {
@@ -55,6 +61,7 @@ class ClawdView(c: Context, private val scene: Scene, private val costume: Costu
             else { if (!isOver) { isOver = true; post { onOver() } }; return }
         }
         u = max(1f, floor(min(width / 42f, height / 34f)))
+        if (scene.isSmall) u = min(u, max(1f, round(SMALL * resources.displayMetrics.density)))
         // How much of him is up, 0 to 1; how high he jumps; his arms, his eyes.
         var up = 0f; var jump = 0f; var armL = 0f; var armR = 0f; var ex = 0f; var ey = 0f; var walk = 0f
         var happy = false; var shut = t % 3.7f in 1.4f..1.52f
@@ -94,7 +101,7 @@ class ClawdView(c: Context, private val scene: Scene, private val costume: Costu
         }
         if (scene == Scene.DONE) sparks(g, t)
         if (words && scene.words.isNotEmpty()) {
-            text.textSize = min(width / 15f, 7 * u)
+            text.textSize = if (scene.isSmall) 14 * resources.displayMetrics.density else min(width / 15f, 7 * u)
             text.alpha = (255 * (go(t, 1f, 1.6f) - go(t, scene.seconds - 1, scene.seconds - 0.4f))).toInt().coerceIn(0, 255)
             g.drawText(scene.words, width / 2f, max(text.textSize * 1.6f, top - 24 * u), text)
         }
