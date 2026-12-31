@@ -1,0 +1,17 @@
+package com.cak3d.claudod
+
+import android.content.Context
+
+class Prefs(c: Context) {
+    private val p = c.getSharedPreferences("claudod", Context.MODE_PRIVATE)
+    private fun flag(key: String, default: Boolean) = p.getBoolean(key, default)
+    private fun put(key: String, on: Boolean) = p.edit().putBoolean(key, on).apply()
+
+    var isOn: Boolean get() = flag("on", false); set(v) = put("on", v)
+    var isPest: Boolean get() = flag("pest", true); set(v) = put("pest", v)
+    var showsDone: Boolean get() = flag("done", true); set(v) = put("done", v)
+    var showsWords: Boolean get() = flag("words", true); set(v) = put("words", v)
+    var buzzes: Boolean get() = flag("buzz", true); set(v) = put("buzz", v)
+    /** What the paired computer proves itself with. */
+    var token: String? get() = p.getString("token", null); set(v) = p.edit().putString("token", v).apply()
+}

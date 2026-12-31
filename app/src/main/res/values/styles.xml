@@ -1,0 +1,7 @@
+<resources>
+    <style name="App" parent="android:Theme.DeviceDefault.NoActionBar"/>
+    <style name="Peek" parent="android:Theme.Black.NoTitleBar.Fullscreen">
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">always</item>
+    </style>
+</resources>

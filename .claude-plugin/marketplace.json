@@ -1,0 +1,5 @@
+{
+  "name": "claudod",
+  "owner": { "name": "CAK3D" },
+  "plugins": [{ "name": "claudod", "source": "./pc", "description": "Clawd pops up on your phone when Claude needs you" }]
+}

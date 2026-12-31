@@ -1,0 +1,109 @@
+package com.cak3d.claudod
+
+import org.json.JSONObject
+import java.io.InputStream
+import java.net.*
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.concurrent.TimeUnit
+
+/** What the computer said. */
+data class Said(val kind: String, val id: String, val costume: String?)
+
+/** The pairing code on the phone's screen: good for two minutes, for one computer, and for five tries. */
+class Pairing(private val now: () -> Long = System::currentTimeMillis) {
+    private var code: String? = null
+    private var until = 0L
+    private var tries = 0
+    @Synchronized fun open(): String {
+        code = "%06d".format(SecureRandom().nextInt(1_000_000)); until = now() + 120_000; tries = 0
+        return code!!
+    }
+    @Synchronized fun close() { code = null }
+    @Synchronized fun matches(given: String): Boolean {
+        val right = code ?: return false
+        if (now() > until || ++tries > 5) { code = null; return false }
+        if (!same(right, given)) return false
+        code = null
+        return true
+    }
+}
+
+fun same(a: String, b: String) = MessageDigest.isEqual(a.toByteArray(), b.toByteArray())
+fun newToken() = ByteArray(32).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
+
+/**
+ * Listens for the paired computer, on this phone's Tailscale address only, so nothing on the Wi-Fi or the mobile network can reach it.
+ * Tailscale encrypts what comes, and the token says who it is from.
+ */
+class Link(private val pairing: Pairing, private val token: () -> String?, private val paired: (String) -> Unit, private val said: (Said) -> Unit) {
+    @Volatile private var socket: ServerSocket? = null
+    val address: String? get() = socket?.takeIf { !it.isClosed }?.inetAddress?.hostAddress
+
+    @Synchronized fun open(at: InetAddress?) {
+        if (at != null && address == at.hostAddress) return
+        close()
+        if (at == null) return
+        val s = ServerSocket()
+        try { s.reuseAddress = true; s.bind(InetSocketAddress(at, PORT), 8) } catch (_: Exception) { s.close(); return }
+        socket = s
+        Thread({ while (!s.isClosed) try { s.accept().use(::serve) } catch (_: Exception) { if (!s.isClosed) TimeUnit.MILLISECONDS.sleep(50) } }, "claudod-link").apply { isDaemon = true }.start()
+    }
+    @Synchronized fun close() { socket?.close(); socket = null }
+
+    private fun serve(s: Socket) {
+        s.soTimeout = 4000
+        val (status, body) = answer(s.getInputStream())
+        val bytes = body.toByteArray()
+        s.getOutputStream().apply {
+            write("HTTP/1.1 $status\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray())
+            write(bytes); flush()
+        }
+    }
+
+    internal fun answer(input: InputStream): Pair<String, String> {
+        val bad = "400 Bad Request" to "{}"
+        val head = StringBuilder()
+        while (!head.endsWith("\r\n\r\n")) {
+            val b = input.read()
+            if (b < 0 || head.length > 4096) return bad
+            head.append(b.toChar())
+        }
+        val lines = head.trim().split("\r\n")
+        val path = lines[0].split(" ").let { if (it.size == 3 && it[0] == "POST") it[1] else return bad }
+        val headers = lines.drop(1).associate { it.substringBefore(":").trim().lowercase() to it.substringAfter(":", "").trim() }
+        // A web page can't send this without asking first, and nobody answers such a question here.
+        if (headers["content-type"] != "application/json") return bad
+        val long = headers["content-length"]?.toIntOrNull()?.takeIf { it in 2..20_000 } ?: return bad
+        // Who it is comes before what is said.
+        if (path != "/pair") { val mine = token(); if (mine == null || !same("Bearer $mine", headers["authorization"] ?: "")) return "401 Unauthorized" to "{}" }
+        val bytes = ByteArray(long)
+        var got = 0
+        while (got < long) { val n = input.read(bytes, got, long - got); if (n < 0) return bad; got += n }
+        val o = try { JSONObject(String(bytes)) } catch (_: Exception) { return bad }
+        if (path == "/pair") {
+            if (!pairing.matches(o.optString("code"))) return "403 Forbidden" to "{}"
+            val t = newToken(); paired(t)
+            return "200 OK" to JSONObject().put("token", t).toString()
+        }
+        if (path != "/say") return "404 Not Found" to "{}"
+        val kind = o.optString("kind"); val id = o.optString("id")
+        if (kind !in KINDS || !Regex("[0-9a-f]{1,64}").matches(id)) return bad
+        said(Said(kind, id, o.optJSONObject("costume")?.toString()))
+        return "200 OK" to "{\"ok\":true}"
+    }
+
+    companion object {
+        const val PORT = 47621
+        val KINDS = setOf("need", "done", "fail", "clear", "hello")
+        /** This phone's address in the tailnet. Mobile networks use the same numbers, so it has to be on the VPN's interface. */
+        fun tailscale(): InetAddress? {
+            if (BuildConfig.ON_LOOPBACK) return InetAddress.getByName("127.0.0.1")
+            return try {
+                NetworkInterface.getNetworkInterfaces().asSequence().filter { it.isUp && it.name.startsWith("tun") }
+                    .flatMap { it.inetAddresses.asSequence() }.firstOrNull { it is Inet4Address && isTailnet(it.address) }
+            } catch (_: Exception) { null }
+        }
+        fun isTailnet(a: ByteArray) = a[0] == 100.toByte() && (a[1].toInt() and 0xC0) == 64
+    }
+}
