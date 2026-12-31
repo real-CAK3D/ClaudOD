@@ -12,6 +12,7 @@ class Prefs(c: Context) {
     var showsDone: Boolean get() = flag("done", true); set(v) = put("done", v)
     var showsWords: Boolean get() = flag("words", true); set(v) = put("words", v)
     var buzzes: Boolean get() = flag("buzz", true); set(v) = put("buzz", v)
+    var corner: Corner get() = Corner.entries.getOrElse(p.getInt("corner", 0)) { Corner.SMALL }; set(v) = p.edit().putInt("corner", v.ordinal).apply()
     /** What the paired computer proves itself with. */
     var token: String? get() = p.getString("token", null); set(v) = p.edit().putString("token", v).apply()
 }

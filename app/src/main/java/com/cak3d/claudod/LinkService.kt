@@ -79,9 +79,12 @@ class LinkService : Service() {
                 // He is only seen to be glad if he was there anyway.
                 if (overlay != null) show(Scene.THANKS, s.costume) else PeekActivity.current?.thanks()
             }
-            "done", "fail" -> if (prefs.showsDone && !pester.waiting) show(if (s.kind == "done") Scene.DONE else Scene.FAIL, s.costume)
+            "done", "fail" -> if (prefs.showsDone && !isAsking) show(if (s.kind == "done") Scene.DONE else Scene.FAIL, s.costume)
         }
     }
+
+    /** Whether he is there right now to say that Claude needs you. Other news doesn't push that away. */
+    private val isAsking get() = pester.waiting && (overlay != null || PeekActivity.current != null)
 
     /** Also what the buttons in the app do. */
     fun show(scene: Scene, costume: String?) { lockTries = 0; whenClear { if (it) present(scene, costume) } }
@@ -153,16 +156,16 @@ class LinkService : Service() {
     private fun overApps(scene: Scene, costume: String?, calm: Boolean) {
         hideOverlay()
         val d = resources.displayMetrics.density
-        val view = ClawdView(this, scene, Costume.parse(costume) ?: Costume.NONE, words = false, isCalm = calm)
+        val view = ClawdView(this, scene, Costume.parse(costume) ?: Costume.NONE, words = false, isCalm = calm, most = prefs.corner.pixel)
         view.onKnock = ::buzz
         view.onOver = ::hideOverlay
         view.onTapped = { hideOverlay(); openClaude(this) }
         view.onElsewhere = ::hideOverlay
         view.onFlicked = { hideOverlay(); flicked() }
-        val (wide, high) = if (scene.isSmall) WIDE * SMALL to HIGH * SMALL else 168f to 152f
-        val at = WindowManager.LayoutParams((wide * d).toInt(), (high * d).toInt(), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+        val at = WindowManager.LayoutParams((WIDE * prefs.corner.pixel * d).toInt(), (HIGH * prefs.corner.pixel * d).toInt(), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.TRANSLUCENT)
         at.gravity = Gravity.BOTTOM or Gravity.END
+        at.x = (10 * d).toInt()
         try { getSystemService(WindowManager::class.java).addView(view, at); overlay = view } catch (_: Exception) { overlay = null }
     }
     private fun hideOverlay() { overlay?.let { try { getSystemService(WindowManager::class.java).removeView(it) } catch (_: Exception) {} }; overlay = null }

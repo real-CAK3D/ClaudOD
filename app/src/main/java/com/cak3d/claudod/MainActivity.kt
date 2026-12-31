@@ -43,7 +43,7 @@ class MainActivity : Activity() {
     private fun fill() {
         list.removeAllViews()
         list.addView(ClawdView(this, Scene.NEED, Costume.NONE, words = false, loops = true), LinearLayout.LayoutParams(-1, dp(170)))
-        words("ClaudOD", 28f, PAPER); words("Clawd comes by when Claude needs you.", 15f, SOFT)
+        words("ClaudOD", 28f, PAPER); words("Claude On Deck", 17f, CLAY); words("Clawd comes by when Claude needs you.", 15f, SOFT)
 
         val mayNotify = checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED || Build.VERSION.SDK_INT < 33
         val mayShow = Settings.canDrawOverlays(this)
@@ -78,8 +78,11 @@ class MainActivity : Activity() {
         toggle("Vibrate", prefs.buzzes) { prefs.buzzes = it }
         toggle("Words on the lock screen", prefs.showsWords, "Only “Claude needs you”, never what it is about.") { prefs.showsWords = it }
 
+        words("His size in the corner while you use the phone", 16f, PAPER)
+        for (size in Corner.entries) button((if (prefs.corner == size) "✓ " else "") + size.label) { prefs.corner = size; fill(); LinkService.current?.show(Scene.DONE, null) }
+
         section("Try him")
-        words("Press one, then lock the phone. He comes in eight seconds.", 14f, SOFT)
+        words("Press one. He comes in eight seconds: on the lock screen if you lock the phone, otherwise in the corner.", 14f, SOFT)
         for ((name, scene) in listOf("Claude needs you" to Scene.NEED, "Claude is done" to Scene.DONE, "Something failed" to Scene.FAIL)) button(name) {
             val service = LinkService.current
             if (service == null || !mayShow) Toast.makeText(this, "Turn him on and let him appear on top first", Toast.LENGTH_LONG).show()

@@ -5,18 +5,25 @@ import android.graphics.*
 import android.view.*
 import kotlin.math.*
 
-/** Only when Claude needs you is he large. For news that can wait he is as small as in the Claude app. */
-enum class Scene(val seconds: Float, val words: String, val isSmall: Boolean) {
-    NEED(8f, "Claude needs you", false), DONE(5.5f, "Claude is done", true), FAIL(6.5f, "Something went wrong", true), THANKS(2.6f, "", false)
+enum class Scene(val seconds: Float, val words: String) {
+    NEED(8f, "Claude needs you"), DONE(5.5f, "Claude is done"), FAIL(6.5f, "Something went wrong"), THANKS(2.6f, "")
 }
 
-/** One of his pixels in the Claude app, in dp, and how many of them there have to be around him for his jumps, hat and sparks. */
-const val SMALL = 4f / 3
+/** How large he is in the corner: one of his pixels, in dp. In the Claude app it is the first of these. */
+enum class Corner(val label: String, val pixel: Float) { SMALL("Small, as in the Claude app", 4f / 3), MEDIUM("Medium", 2f), LARGE("Large", 4f) }
+
+/** How many of his pixels there have to be around him, for his jumps, his hat and the sparks. */
 const val WIDE = 48
 const val HIGH = 40
 
+/** One of his pixels in those of the screen: as large as fits, or `most`, in dp. */
+fun pixelFor(width: Int, height: Int, density: Float, most: Float?): Float {
+    val fits = floor(min(width / 42f, height / 34f))
+    return max(1f, if (most == null) fits else min(fits, round(most * density)))
+}
+
 /** Clawd, who comes up from the lower edge of whatever this is, does his thing and goes down again. */
-class ClawdView(c: Context, private val scene: Scene, private val costume: Costume, private val words: Boolean, private val isCalm: Boolean = false, private val loops: Boolean = false) : View(c) {
+class ClawdView(c: Context, private val scene: Scene, private val costume: Costume, private val words: Boolean, private val isCalm: Boolean = false, private val loops: Boolean = false, private val most: Float? = null) : View(c) {
     var onKnock: () -> Unit = {}
     var onOver: () -> Unit = {}
     var onTapped: () -> Unit = {}
@@ -60,8 +67,7 @@ class ClawdView(c: Context, private val scene: Scene, private val costume: Costu
             if (loops) { began = now; knocked = 0; t = 0f }
             else { if (!isOver) { isOver = true; post { onOver() } }; return }
         }
-        u = max(1f, floor(min(width / 42f, height / 34f)))
-        if (scene.isSmall) u = min(u, max(1f, round(SMALL * resources.displayMetrics.density)))
+        u = pixelFor(width, height, resources.displayMetrics.density, most)
         // How much of him is up, 0 to 1; how high he jumps; his arms, his eyes.
         var up = 0f; var jump = 0f; var armL = 0f; var armR = 0f; var ex = 0f; var ey = 0f; var walk = 0f
         var happy = false; var shut = t % 3.7f in 1.4f..1.52f
@@ -101,7 +107,7 @@ class ClawdView(c: Context, private val scene: Scene, private val costume: Costu
         }
         if (scene == Scene.DONE) sparks(g, t)
         if (words && scene.words.isNotEmpty()) {
-            text.textSize = if (scene.isSmall) 14 * resources.displayMetrics.density else min(width / 15f, 7 * u)
+            text.textSize = min(width / 15f, 7 * u)
             text.alpha = (255 * (go(t, 1f, 1.6f) - go(t, scene.seconds - 1, scene.seconds - 0.4f))).toInt().coerceIn(0, 255)
             g.drawText(scene.words, width / 2f, max(text.textSize * 1.6f, top - 24 * u), text)
         }

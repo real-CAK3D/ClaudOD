@@ -1,8 +1,10 @@
 # ClaudOD
 
+**Claude On Deck**
+
 Clawd lives on your phone's lock screen. When Claude Code needs you and you have left your computer, he peeks up from the bottom of the screen, looks around and knocks on the glass.
 
-> **Early version (0.1.1).** It works on a Galaxy Z Fold, the only phone it has been tried on so far.
+> **Early version (0.1.2).** It works on a Galaxy Z Fold, the only phone it has been tried on so far.
 
 ## What he does
 
@@ -11,7 +13,7 @@ Clawd lives on your phone's lock screen. When Claude Code needs you and you have
 - **Something went wrong:** he walks in with a broken laptop.
 - **You answered:** if he is there, he waves and goes.
 
-He is large when Claude needs you, and as small as in the Claude app for everything else. While you use the phone he peeks into a corner instead of the lock screen. Tap him to open the Claude app, or flick him away.
+Locked, he has the whole screen. While you use the phone he peeks into a corner instead, in one of three sizes. Tap him to open the Claude app, or flick him away.
 
 ### A pest, but he takes a hint
 
