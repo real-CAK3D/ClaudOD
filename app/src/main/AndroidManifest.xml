@@ -17,10 +17,14 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts"/>
         </activity>
         <activity android:name=".PeekActivity" android:exported="false" android:theme="@style/Peek"
             android:showWhenLocked="true" android:turnScreenOn="true" android:launchMode="singleInstance"
             android:excludeFromRecents="true" android:taskAffinity="" android:resizeableActivity="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboardHidden|fontScale"/>
+        <!-- Exported for the shortcut on his icon. It takes nothing from whoever opens it. -->
+        <activity android:name=".StandActivity" android:exported="true" android:theme="@style/Peek" android:launchMode="singleTask" android:resizeableActivity="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboardHidden|fontScale"/>
         <service android:name=".LinkService" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"

@@ -15,6 +15,9 @@ import android.view.*
 class LinkService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private val pester = Pester()
+    /** What goes on in all chats, and whether any of them needs an answer. */
+    val crowd = Crowd()
+    val isNeeded get() = pester.waiting
     private lateinit var prefs: Prefs
     private lateinit var wake: PowerManager.WakeLock
     private lateinit var link: Link
@@ -41,8 +44,8 @@ class LinkService : Service() {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         startForeground(1, Notification.Builder(this, "link").setSmallIcon(R.drawable.ic_note).setContentTitle("Clawd is listening")
             .setContentText("He comes by when Claude needs you").setContentIntent(open).setOngoing(true).build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        link = Link(pairing, { prefs.token }, { prefs.token = it; handler.post(::changed) }, { said ->
-            wake.acquire(15_000)
+        link = Link(pairing, { prefs.token }, { prefs.token = it; handler.post(::changed) }, { StandActivity.isOpen }, { said ->
+            if (said.kind != "live") wake.acquire(15_000)
             handler.post { hear(said) }
         })
         getSystemService(ConnectivityManager::class.java).registerNetworkCallback(
@@ -77,8 +80,10 @@ class LinkService : Service() {
             "clear" -> if (pester.answered(s.id)) {
                 note(false); schedule()
                 // He is only seen to be glad if he was there anyway.
+                StandActivity.current?.look()
                 if (overlay != null) show(Scene.THANKS, s.costume) else PeekActivity.current?.thanks()
             }
+            "live" -> { crowd.hear(s.id, s.news ?: return, s.costume, now); StandActivity.current?.look() }
             "done", "fail" -> if (prefs.showsDone && !isAsking) show(if (s.kind == "done") Scene.DONE else Scene.FAIL, s.costume)
         }
     }
@@ -143,6 +148,8 @@ class LinkService : Service() {
         if (!Settings.canDrawOverlays(this)) return
         val km = getSystemService(KeyguardManager::class.java)
         val isLit = getSystemService(PowerManager::class.java).isInteractive
+        // On the stand he is there already.
+        StandActivity.current?.let { it.show(scene, costume); if (scene == Scene.NEED) buzz(); return }
         if (isLit && !km.isKeyguardLocked) return overApps(scene, costume, calm)
         // Lighting the screen before the lock has closed would leave the phone unlocked, so wait for it.
         if (!isLit && km.isDeviceSecure && !km.isDeviceLocked) {

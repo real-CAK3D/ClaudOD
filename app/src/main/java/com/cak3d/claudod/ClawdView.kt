@@ -23,14 +23,15 @@ fun pixelFor(width: Int, height: Int, density: Float, most: Float?): Float {
 }
 
 /** Clawd, who comes up from the lower edge of whatever this is, does his thing and goes down again. */
-class ClawdView(c: Context, private val scene: Scene, private val costume: Costume, private val words: Boolean, private val isCalm: Boolean = false, private val loops: Boolean = false, private val most: Float? = null) : View(c) {
+class ClawdView(c: Context, private val scene: Scene, costume: Costume, private val words: Boolean, private val isCalm: Boolean = false, private val loops: Boolean = false, private val most: Float? = null) : View(c) {
     var onKnock: () -> Unit = {}
     var onOver: () -> Unit = {}
     var onTapped: () -> Unit = {}
     var onElsewhere: () -> Unit = {}
     var onFlicked: () -> Unit = {}
 
-    private val paint = Paint()
+    private val him = Figure(costume)
+    private fun box(g: Canvas, x: Float, y: Float, w: Float, h: Float, color: Int) = him.box(g, x, y, w, h, color)
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Costume.COLORS['w']!!; textAlign = Paint.Align.CENTER; typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD) }
     private var began = 0L
     private var knocked = 0
@@ -100,10 +101,13 @@ class ClawdView(c: Context, private val scene: Scene, private val costume: Costu
         left = round((width - 24 * u) / 2 + walk * u)
         // Down he is out of sight, hat and all.
         top = round(ground - 20 * u * up + (1 - up) * 10 * u - jump * u)
-        draw(g, t, armL, armR, ex, ey, happy, shut, jump)
+        him.u = u; him.left = left; him.top = top
+        val steps = scene == Scene.FAIL && t in 0.4f..1.8f
+        him.draw(g, armL, armR, ex, ey, if (happy) Eyes.HAPPY else if (shut) Eyes.SHUT else Eyes.OPEN, { if (steps && ((t * 8).toInt() + it) % 2 == 0) 3f else 4f }, holds = scene != Scene.FAIL)
+        if (scene == Scene.FAIL) him.laptop(g)
         if (scene == Scene.NEED) {
             for ((i, k) in knocks.withIndex()) if (t >= k && t < k + 0.22f && i >= 0) rings(g, (t - k) / 0.22f)
-            if (t in 3.5f..7.2f) bubble(g, t)
+            if (t in 3.5f..7.2f) him.bubble(g, t)
         }
         if (scene == Scene.DONE) sparks(g, t)
         if (words && scene.words.isNotEmpty()) {
@@ -114,57 +118,10 @@ class ClawdView(c: Context, private val scene: Scene, private val costume: Costu
         postInvalidateDelayed(33)
     }
 
-    private fun box(g: Canvas, x: Float, y: Float, w: Float, h: Float, color: Int) {
-        paint.color = color
-        g.drawRect(left + x * u, top + y * u, left + (x + w) * u, top + (y + h) * u, paint)
-    }
-    private fun sprite(g: Canvas, s: Sprite, lift: Float = 0f, mirrored: Boolean = false) = s.rows.forEachIndexed { j, row ->
-        row.forEachIndexed { i, letter ->
-            val color = costume.color(letter)
-            if (letter != '.' && color != null) box(g, if (mirrored) 23 - s.x - i else s.x + i, s.y + j - lift, 1f, 1f, color)
-        }
-    }
-
-    private fun draw(g: Canvas, t: Float, armL: Float, armR: Float, ex: Float, ey: Float, happy: Boolean, shut: Boolean, jump: Float) {
-        costume.wing?.let { sprite(g, it); sprite(g, it, mirrored = true) }
-        val steps = scene == Scene.FAIL && t in 0.4f..1.8f
-        for ((i, x) in listOf(2f, 6f, 16f, 20f).withIndex()) box(g, x, 16f, 2f, if (steps && ((t * 8).toInt() + i) % 2 == 0) 3f else 4f, Costume.CLAY)
-        box(g, 0f, 0f, 24f, 16f, Costume.CLAY)
-        costume.clothes?.let { sprite(g, it) }
-        for (x in listOf(4f, 18f)) {
-            val at = x + ex
-            when {
-                happy -> { box(g, at - 1, 5f, 1f, 2f, Costume.INK); box(g, at, 4f, 2f, 1f, Costume.INK); box(g, at + 2, 5f, 1f, 2f, Costume.INK) }
-                shut -> box(g, at, 6f, 2f, 1f, Costume.INK)
-                else -> box(g, at, 4f + ey, 2f, 4f, Costume.INK)
-            }
-        }
-        costume.worn?.let { sprite(g, it) }
-        costume.hat?.let { sprite(g, it) }
-        val sleeve = costume.sleeves?.let(costume::color) ?: Costume.CLAY
-        box(g, -2f, 8 - armL, 2f, 4f, sleeve); box(g, -4f, 8 - armL, 2f, 4f, Costume.CLAY)
-        box(g, 24f, 8 - armR, 2f, 4f, sleeve); box(g, 26f, 8 - armR, 2f, 4f, Costume.CLAY)
-        if (scene == Scene.FAIL) laptop(g) else costume.held?.let { sprite(g, it, armL) }
-    }
-
-    /** The one that gave out: a dark screen with a red cross. */
-    private fun laptop(g: Canvas) {
-        val c = Costume.COLORS
-        box(g, 5f, 9f, 14f, 9f, c['l']!!); box(g, 6f, 10f, 12f, 7f, Costume.INK); box(g, 3f, 18f, 18f, 2f, c['y']!!)
-        for (i in 0..4) { box(g, 9.5f + i, 11f + i, 1f, 1f, c['e']!!); box(g, 13.5f - i, 11f + i, 1f, 1f, c['e']!!) }
-    }
-
     /** What a knock on glass looks like. */
     private fun rings(g: Canvas, k: Float) {
         val far = 2 + 3 * k; val color = Costume.COLORS['w']!!
         box(g, 28 + far, 3f, 2f, 1f, color); box(g, 27 + far * 0.7f, 3 - far, 1f, 2f, color); box(g, 27 + far * 0.7f, 5 + far, 1f, 2f, color)
-    }
-
-    private fun bubble(g: Canvas, t: Float) {
-        val y = -20f - (if ((t * 2).toInt() % 2 == 0) 0f else 1f); val paper = Costume.COLORS['w']!!; val red = Costume.COLORS['r']!!
-        // Over him, clear of any hat.
-        box(g, 8f, y, 8f, 11f, paper); box(g, 7f, y + 1, 10f, 9f, paper); box(g, 11f, y + 11, 2f, 1f, paper)
-        box(g, 11f, y + 2, 2f, 4f, red); box(g, 11f, y + 7, 2f, 2f, red)
     }
 
     private fun sparks(g: Canvas, t: Float) {

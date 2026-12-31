@@ -1,0 +1,5 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="stand" android:enabled="true" android:icon="@drawable/ic_app" android:shortcutShortLabel="@string/stand">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.cak3d.claudod" android:targetClass="com.cak3d.claudod.StandActivity"/>
+    </shortcut>
+</shortcuts>

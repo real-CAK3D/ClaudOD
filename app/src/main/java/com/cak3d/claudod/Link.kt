@@ -8,7 +8,10 @@ import java.security.SecureRandom
 import java.util.concurrent.TimeUnit
 
 /** What the computer said. */
-data class Said(val kind: String, val id: String, val costume: String?)
+data class Said(val kind: String, val id: String, val costume: String?, val news: News? = null)
+
+/** What goes on in a chat, for him on the stand: what `state` it is in, and how many tests fail and did at most, if it has a boss. */
+data class News(val state: String, val left: Int?, val most: Int?)
 
 /** The pairing code on the phone's screen: good for two minutes, for one computer, and for five tries. */
 class Pairing(private val now: () -> Long = System::currentTimeMillis) {
@@ -36,7 +39,7 @@ fun newToken() = ByteArray(32).also { SecureRandom().nextBytes(it) }.joinToStrin
  * Listens for the paired computer, on this phone's Tailscale address only, so nothing on the Wi-Fi or the mobile network can reach it.
  * Tailscale encrypts what comes, and the token says who it is from.
  */
-class Link(private val pairing: Pairing, private val token: () -> String?, private val paired: (String) -> Unit, private val said: (Said) -> Unit) {
+class Link(private val pairing: Pairing, private val token: () -> String?, private val paired: (String) -> Unit, private val onStand: () -> Boolean = { false }, private val said: (Said) -> Unit) {
     @Volatile private var socket: ServerSocket? = null
     val address: String? get() = socket?.takeIf { !it.isClosed }?.inetAddress?.hostAddress
 
@@ -89,13 +92,22 @@ class Link(private val pairing: Pairing, private val token: () -> String?, priva
         if (path != "/say") return "404 Not Found" to "{}"
         val kind = o.optString("kind"); val id = o.optString("id")
         if (kind !in KINDS || !Regex("[0-9a-f]{1,64}").matches(id)) return bad
-        said(Said(kind, id, o.optJSONObject("costume")?.toString()))
-        return "200 OK" to "{\"ok\":true}"
+        val news = if (kind != "live") null else {
+            val state = o.optString("is")
+            if (state !in STATES) return bad
+            val (left, most) = listOf("left", "most").map { if (o.has(it)) o.optInt(it, -1) else null }
+            if (left != null && (most == null || left !in 0..99_999 || most !in maxOf(1, left)..99_999)) return bad
+            News(state, left, most.takeIf { left != null })
+        }
+        said(Said(kind, id, o.optJSONObject("costume")?.toString(), news))
+        // So that the computer needn't tell of every step while nobody sees him.
+        return "200 OK" to "{\"ok\":true,\"stand\":${onStand()}}"
     }
 
     companion object {
         const val PORT = 47621
-        val KINDS = setOf("need", "done", "fail", "clear", "hello")
+        val KINDS = setOf("need", "done", "fail", "clear", "hello", "live")
+        val STATES = setOf("work", "ask", "done", "fail", "rest")
         /** This phone's address in the tailnet. Mobile networks use the same numbers, so it has to be on the VPN's interface. */
         fun tailscale(): InetAddress? {
             if (BuildConfig.ON_LOOPBACK) return InetAddress.getByName("127.0.0.1")

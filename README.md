@@ -4,7 +4,7 @@
 
 Clawd lives on your phone's lock screen. When Claude Code needs you and you have left your computer, he peeks up from the bottom of the screen, looks around and knocks on the glass.
 
-> **Early version (0.1.2).** It works on a Galaxy Z Fold, the only phone it has been tried on so far.
+> **Early version (0.2.0).** The visits work on a Galaxy Z Fold, the only phone they have been tried on so far. The stand is new and has only been tested on a computer.
 
 ## What he does
 
@@ -26,6 +26,23 @@ Locked, he has the whole screen. While you use the phone he peeks into a corner 
 Flick him away and he goes straight to "busy". He waits out calls and Do Not Disturb, and in a pocket he only buzzes. If you'd rather, turn off **Be a pest**.
 
 He doesn't come at all while you are at your computer, and he stops when you are back at it. (Knowing that works on Windows. Elsewhere he comes 20 seconds after Claude asks.)
+
+## On the stand
+
+Half open a folding phone, or lean any phone against something, and press **Put him on the stand** (or hold his icon). He has the upper half and you have a drawing pad below. He:
+
+- types while Claude works, and says in how many chats
+- waves with a "!" when Claude needs you, even if you are at your computer. Tap him to open the Claude app
+- is glad when it is done, and falls asleep when nothing happens for ten minutes
+- looks at your finger while you draw, and likes to be petted
+
+### Boss fight
+
+When Claude runs your tests and some fail, a beetle turns up. Its health is the number of tests that fail. Every step Claude takes is a swing, every test that is fixed is a hit, and tests that break hit back. When all pass, it falls. He fights in the costume of the chat.
+
+It reads pytest, Jest, Vitest, Mocha, Node's own tests, Cargo, Go, .NET and Gradle, and only the tests that Claude runs. A run of only some of the tests can't beat a boss that came from all of them.
+
+The screen stays on while something goes on, or on a charger. Asleep he is dim, and off the charger the screen then goes out as usual.
 
 ## What you need
 
@@ -58,10 +75,10 @@ If you have CAK3D_Claude, you needn't do any of that: what you pick in its wardr
 
 ## Privacy
 
-- The computer sends the phone three things: what kind of thing happened, a scrambled id, and the costume. Never what you or Claude wrote, and not the project's name or folder.
+- The computer sends the phone four things: what kind of thing happened, a scrambled id, the costume, and how many tests fail. While he isn't on the stand, it only says that Claude began, needs you or is done. Never what you or Claude wrote, and not the project's name or folder.
 - It goes straight from one to the other over your own Tailscale network. There is no server and no tracking.
 - The phone listens on its Tailscale address only, and only to the computer you paired.
-- On the computer, the plugin looks at how long ago the mouse or keyboard was touched, not at what was pressed. It keeps scrambled ids of what is waiting in `~/.claudod`, the phone's address and key, and what he wears where. If you have CAK3D_Claude, it looks up in there what you picked for him to wear.
+- On the computer, the plugin looks at how long ago the mouse or keyboard was touched, not at what was pressed. When Claude runs tests, it looks for the number that failed, and keeps only that. It keeps scrambled ids of what is waiting in `~/.claudod`, the phone's address and key, and what he wears where. If you have CAK3D_Claude, it looks up in there what you picked for him to wear.
 - He never unlocks the phone and can't answer for you.
 
 ## Building
@@ -75,6 +92,6 @@ node --test pc/test/
 
 ## Thanks
 
-Clawd's looks and the costume format come from [busy-clawd](https://github.com/samyin999/busy-clawd) by samyin999 (MIT, see [NOTICE](NOTICE)). The idea of a Clawd who sits beside you comes from [clawd-mochi](https://github.com/yousifamanuel/clawd-mochi) by Yousuf Amanuel.
+Clawd's looks and the costume format come from [busy-clawd](https://github.com/samyin999/busy-clawd) by samyin999 (MIT, see [NOTICE](NOTICE)). The idea of a Clawd who sits beside you comes from [clawd-mochi](https://github.com/yousifamanuel/clawd-mochi) by Yousuf Amanuel, and that of a boss with failing tests for health from [boss-fight](https://github.com/muhametkaqandolli/claude-code-boss-fight) by muhametkaqandolli. Neither's code or drawings are in here.
 
 A fan project, not made or endorsed by Anthropic. Claude and Clawd are Anthropic's.

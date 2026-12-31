@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { costumeFor, meaning, pickedFor, sewn } from '../claudod.mjs'
+import { costumeFor, failing, fought, meaning, testsIn, pickedFor, sewn } from '../claudod.mjs'
 
 const SCRIPT = fileURLToPath(new URL('../claudod.mjs', import.meta.url))
 const sleep = ms => new Promise(done => setTimeout(done, ms))
@@ -15,11 +15,12 @@ const until = async (what, ms = 8000) => { for (const end = Date.now() + ms; Dat
 /** A phone that writes down what it hears, and a computer that was last touched `idle` seconds ago. */
 async function world(idle) {
   const home = mkdtempSync(join(tmpdir(), 'claudod-'))
-  const heard = []
+  const [heard, lives, stand] = [[], [], { isOn: false }]
   const phone = createServer(async (q, a) => {
     let text = ''; for await (const part of q) text += part
-    heard.push({ path: q.url, by: q.headers.authorization, text, ...JSON.parse(text) })
-    a.setHeader('Content-Type', 'application/json').end(q.url === '/pair' ? '{"token":"t"}' : '{}')
+    const said = { path: q.url, by: q.headers.authorization, text, ...JSON.parse(text) }
+    if (said.kind === 'live') lives.push(said); else heard.push(said)
+    a.setHeader('Content-Type', 'application/json').end(q.url === '/pair' ? '{"token":"t"}' : JSON.stringify({ stand: stand.isOn }))
   })
   await new Promise(done => phone.listen(0, '127.0.0.1', done))
   const costumes = join(home, 'costumes'); mkdirSync(join(costumes, 'my'), { recursive: true })
@@ -33,7 +34,7 @@ async function world(idle) {
   const env = { ...process.env, CLAUDOD_HOME: home, CLAUDOD_COSTUMES: costumes, CLAUDOD_STORE: join(home, 'store'), CLAUDE_CODE_SESSION_ID: 's', CLAUDOD_PORT: String(phone.address().port), CLAUDOD_IDLE: idleFile, CLAUDOD_PACE: '50', CLAUDOD_LONG: '0' }
   const run = (args, input = '') => new Promise(done => { const p = spawn(process.execPath, [SCRIPT, ...args], { env }); let out = ''; p.stdout.on('data', d => (out += d)); p.on('exit', () => done(out.trim())); p.stdin.end(input) })
   const hook = e => run(['hook'], JSON.stringify({ session_id: 's', cwd: 'G:\\SecretProject\\app', ...e }))
-  return { heard, picks, hook, run, home, touch: n => writeFileSync(idleFile, String(n)), end: () => phone.close(), waiting: () => (existsSync(join(home, 'waiting')) ? readdirSync(join(home, 'waiting')) : []) }
+  return { heard, lives, stand, picks, hook, run, home, touch: n => writeFileSync(idleFile, String(n)), end: () => phone.close(), waiting: () => (existsSync(join(home, 'waiting')) ? readdirSync(join(home, 'waiting')) : []) }
 }
 const ASK = { tool_name: 'Bash', tool_input: { command: 'rm hush-hush' } }
 
@@ -134,4 +135,49 @@ test('parts of two costumes keep their own colors', () => {
 test('only the folder itself and what is in it', () => {
   const all = { places: { isOn: true, session: {}, folder: { 'g:/work': { isUsed: true, everyone: { him: { hat: 'a' } } } } } }
   assert.deepEqual(pickedFor(all, 'x', 'G:\\Work\\app\\'), { hat: 'a' }); assert.equal(pickedFor(all, 'x', 'G:\\Workshop'), undefined)
+})
+
+test('the count of every runner', () => {
+  assert.equal(failing('=== 2 failed, 3 passed in 0.12s ==='), 2)
+  assert.equal(failing('1 failed, 2 passed, 1 error in 3.1s'), 2)
+  assert.equal(failing('Test Suites: 1 failed, 1 total\nTests:       4 failed, 9 passed, 13 total'), 4)
+  assert.equal(failing(' Test Files  1 failed (1)\n      Tests  \x1b[31m3 failed\x1b[39m | 5 passed (8)'), 3)
+  assert.equal(failing('ℹ tests 8\nℹ pass 8\nℹ fail 0'), 0)
+  assert.equal(failing('test result: ok. 3 passed; 0 failed; 0 ignored\ntest result: FAILED. 3 passed; 2 failed; 0 ignored'), 2)
+  assert.equal(failing('18 tests completed, 5 failed'), 5)
+  assert.equal(failing('BUILD SUCCESSFUL in 3s'), 0)
+  assert.equal(failing('2 failed attempts to log in'), undefined)
+})
+test('which tests a command runs', () => {
+  assert.equal(testsIn('cd app && npm test 2>&1 | tail -5'), '*'); assert.equal(testsIn('./gradlew :app:testDebugUnitTest'), '*')
+  assert.equal(testsIn('git commit -m "x"'), undefined); assert.notEqual(testsIn('pytest tests/a.py'), '*')
+  assert.equal(testsIn('pytest tests/a.py | tail'), testsIn('pytest tests/a.py 2>&1'))
+})
+test('a boss is hurt by its own tests or by all of them', () => {
+  const boss = fought(undefined, '*', 3)
+  assert.deepEqual(boss, { tests: '*', left: 3, most: 3 })
+  assert.equal(fought(boss, 'part', 0).left, 3); assert.equal(fought(boss, '*', 1).left, 1); assert.equal(fought(boss, '*', 5).most, 5)
+  assert.equal(fought(undefined, '*', 0), undefined); assert.equal(fought({ ...boss, left: 0 }, '*', 0), undefined)
+})
+test('on the stand he hears of the work and the boss, but not what it is about', async () => {
+  const w = await world(1); w.stand.isOn = true
+  const run = (output, isBad) => w.hook({ hook_event_name: isBad ? 'PostToolUseFailure' : 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'npm test hush' }, ...(isBad ? { error: output } : { tool_response: { stdout: output } }) })
+  await w.hook({ hook_event_name: 'UserPromptSubmit', prompt: 'hush' })
+  await run('Tests: 3 failed, 1 passed', true); await run('Tests: 1 failed, 3 passed', true); await run('Tests: 4 passed')
+  await w.hook({ hook_event_name: 'Stop' })
+  assert.deepEqual(w.lives.map(one => [one.is, one.left]), [['work', undefined], ['work', 3], ['work', 1], ['work', 0], ['done', 0]])
+  assert.doesNotMatch(w.lives.map(one => one.text).join(), /hush|npm|secretproject/i); w.end()
+})
+test('off the stand the phone is left alone', async () => {
+  const w = await world(1)
+  await w.hook({ hook_event_name: 'UserPromptSubmit' })
+  for (let i = 0; i < 3; i++) await w.hook({ hook_event_name: 'PostToolUse', ...ASK })
+  await w.hook({ hook_event_name: 'Stop' })
+  assert.equal(w.lives.length, 1); w.end()
+})
+test('stopped by you, he goes', async () => {
+  const w = await world(100)
+  const waits = w.hook({ hook_event_name: 'PermissionRequest', ...ASK })
+  await until(() => w.heard.length === 1); await w.hook({ hook_event_name: 'Interrupt' }); await waits
+  assert.deepEqual(w.heard.map(one => one.kind), ['need', 'clear']); w.end()
 })

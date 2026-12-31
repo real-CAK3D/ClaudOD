@@ -1,5 +1,5 @@
-// Tells ClaudOD on your phone when Claude needs you. No dependencies. It sends the kind of thing that happened, a scrambled id and the
-// costume for the project, and nothing else: not what Claude or you wrote, not the project's name, not its folder.
+// Tells ClaudOD on your phone when Claude needs you. No dependencies. It sends the kind of thing that happened, a scrambled id, the
+// costume for the project and how many tests fail, and nothing else: not what Claude or you wrote, not the project's name, not its folder.
 import { createHash } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -44,9 +44,46 @@ export function meaning(e) {
     // Agents are still at it, so Claude goes on by itself.
     case 'Stop': return { is: (e.background_tasks ?? []).some(one => ['subagent', 'workflow', 'teammate'].includes(one.type)) ? 'paused' : 'done' }
     case 'StopFailure': return { is: 'fail' }
+    case 'Interrupt': return { is: 'stopped' }
     case 'SessionEnd': return { is: 'ended' }
     default: return { is: 'nothing' }
   }
+}
+
+// ---- The boss ----
+
+const RUNNER = /\b(pytest|jest|vitest|mocha|tox|nox)\b|\b(npm|pnpm|yarn|bun|deno|make|just|uv|poetry|cargo|go|dotnet|node|gradle|gradlew)\b.*test/i
+const PART = /::|\.(py|test|spec)\b|\s(-k|-t|-x|--lf|--bail|--tests|--filter|--only\S*|-run)(\s|=|$)/i
+/** The tests that a command runs: `*` for all of them, or else just which. `undefined` if it runs none. */
+export function testsIn(command = '') {
+  const run = command.split(/[|;&\n]+/).map(one => one.replace(/\s\d?>.*$/, '').trim()).find(one => RUNNER.test(one))
+  return run === undefined ? undefined : PART.test(run) ? short(run) : '*'
+}
+/** How many tests failed, by the last lines of the runner, or `undefined` if that isn't in there. */
+export function failing(output = '') {
+  const lines = output.replace(/\x1b\[[\d;]*m/g, '').split(/\r?\n/).map(line => line.trim())
+  let sum
+  const add = n => { sum = (sum ?? 0) + Number(n) }
+  for (const line of lines) {
+    let m
+    if ((m = /^(?:ℹ|#) fail (\d+)$/.exec(line))) add(m[1])
+    else if (/^Tests:?\s+\d+ (failed|passed|skipped|todo)\b/.test(line)) add(/(\d+) failed/.exec(line)?.[1] ?? 0)
+    else if (/^(=+ )?\d+ (failed|passed|errors?|skipped)\b.* in [\d.]+s/.test(line)) add(Number(/(\d+) failed/.exec(line)?.[1] ?? 0) + Number(/(\d+) errors?/.exec(line)?.[1] ?? 0))
+    else if ((m = /^test result: .*?(\d+) failed/.exec(line))) add(m[1])
+    else if ((m = /^\d+ tests? completed, (\d+) failed/.exec(line))) add(m[1])
+    else if ((m = /^(?:Failed|Passed)!\s+- Failed:\s+(\d+)/.exec(line))) add(m[1])
+    else if ((m = /^(\d+) failing$/.exec(line))) add(m[1])
+    else if (/^--- FAIL:/.test(line)) add(1)
+    else if (/^\d+ passing\b|^ok\s+\S+\s+[\d.(]|^BUILD SUCCESSFUL\b/.test(line)) add(0)
+  }
+  return sum
+}
+/** The boss after a run of these tests. It comes when some fail, has as much health as there are, and only the same tests or all of them hurt it. */
+export function fought(boss, tests, fails) {
+  if (tests === undefined || fails === undefined) return boss
+  if (boss === undefined || boss.left === 0) return fails > 0 ? { tests, left: fails, most: fails } : undefined
+  if (tests !== '*' && tests !== boss.tests) return boss
+  return { tests, left: fails, most: Math.max(boss.most, fails) }
 }
 
 // ---- The costume ----
@@ -127,9 +164,9 @@ export function worn(session, folder) {
 
 // ---- The phone ----
 
-async function post(address, path, body, token) {
+async function post(address, path, body, token, patience = 6000) {
   const answer = await fetch(`http://${address}:${number('CLAUDOD_PORT', PORT)}${path}`, {
-    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(6000), body: JSON.stringify(body),
+    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(patience), body: JSON.stringify(body),
     headers: { 'Content-Type': 'application/json', ...(token && { Authorization: `Bearer ${token}` }) },
   })
   return { status: answer.status, body: await answer.json().catch(() => ({})) }
@@ -144,6 +181,23 @@ async function say(kind, id, { session, folder }, tries = 4) {
     try { const { status } = await post(phone, '/say', body, token); return status === 200 ? 'ok' : status === 401 ? 'refused' : `answered ${status}` } catch { /* Out of reach just now. */ }
   }
   return 'out of reach'
+}
+
+/** Whether he is on the stand, as the phone last said, and when it was asked. Nobody bothers the phone with every step while he isn't. */
+const STAND = join(HOME, 'stand.json')
+/** What goes on in a chat, for him on the stand. If it doesn't get there, there is soon something newer. */
+async function live(e, is, patience = 3000) {
+  const { phone, token } = config()
+  const stand = read(STAND) ?? { isOn: false, at: 0 }
+  const since = Date.now() - stand.at
+  if (is !== 'work' && !stand.isOn) return
+  if (is === 'work' && since < (stand.isOn ? 1000 : 60_000) && e.hook_event_name !== 'UserPromptSubmit' && e.isNews !== true) return
+  const save = isOn => { mkdirSync(HOME, { recursive: true }); writeFileSync(STAND, JSON.stringify({ isOn, at: Date.now() })) }
+  // Written before it is asked, or many steps at once would all ask.
+  save(stand.isOn)
+  const boss = read(fileOf(`${sessionOf(e)}-boss`))
+  const body = { kind: 'live', id: sessionOf(e), is, costume: worn(e.session_id, e.cwd), ...(boss && { left: boss.left, most: boss.most }) }
+  try { save((await post(phone, '/say', body, token, patience)).body.stand === true) } catch { save(false) }
 }
 
 // ---- Whether you are there ----
@@ -202,16 +256,33 @@ async function over(e, kind) {
   if (idle === undefined || idle >= AWAY) await say(kind, `${e.session_id} ${Date.now()}`, whereOf(e), 2)
 }
 
+/** Looks whether these were tests, and if so how many failed. Only that number is kept. */
+function fight(e) {
+  if (!['Bash', 'PowerShell'].includes(e.tool_name)) return false
+  const tests = testsIn(e.tool_input?.command)
+  if (tests === undefined) return false
+  const file = fileOf(`${sessionOf(e)}-boss`)
+  const was = read(file)
+  const { stdout, stderr } = Object(e.tool_response)
+  const now = fought(was, tests, failing([stdout, stderr, e.error].filter(one => typeof one === 'string').join('\n')))
+  if (JSON.stringify(now) === JSON.stringify(was)) return false
+  mkdirSync(WAITING, { recursive: true })
+  if (now === undefined) drop(`${sessionOf(e)}-boss`); else writeFileSync(file, JSON.stringify(now))
+  return true
+}
+
 async function hook(e) {
   const { token } = config()
   if (!token) return
   const { is, name } = meaning(e)
-  if (is === 'need') { clean(); return wait(name, whereOf(e)) }
-  if (is === 'answered') return drop(name)
-  if (is === 'began') { dropAll(e, 'main'); mkdirSync(WAITING, { recursive: true }); return writeFileSync(fileOf(`${sessionOf(e)}-began`), String(Date.now())) }
+  if (is === 'need') { clean(); await Promise.all([wait(name, whereOf(e)), live(e, 'ask')]); return }
+  if (is === 'answered') { drop(name); return live({ ...e, isNews: fight(e) }, 'work') }
+  if (is === 'began') { dropAll(e, 'main'); mkdirSync(WAITING, { recursive: true }); writeFileSync(fileOf(`${sessionOf(e)}-began`), String(Date.now())); return live(e, 'work') }
   if (is === 'paused') return dropAll(e, 'main')
-  if (is === 'done' || is === 'fail') { dropAll(e, 'main'); return over(e, is) }
-  if (is === 'ended') return dropAll(e, '')
+  if (is === 'done' || is === 'fail') { dropAll(e, 'main'); await Promise.all([over(e, is), live(e, is)]); return }
+  // These two are waited for, so they have to be quick.
+  if (is === 'stopped') { dropAll(e, 'main'); drop(`${sessionOf(e)}-began`); return live(e, 'rest', 800) }
+  if (is === 'ended') { dropAll(e, ''); return live(e, 'rest', 800) }
 }
 
 // ---- By hand ----
