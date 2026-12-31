@@ -11,6 +11,7 @@ const HOME = process.env.CLAUDOD_HOME ?? join(homedir(), '.claudod')
 const CONFIG = join(HOME, 'config.json')
 const WAITING = join(HOME, 'waiting')
 const COSTUMES = process.env.CLAUDOD_COSTUMES ?? join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'cak3d-clawd', 'costumes')
+const STORE = process.env.CLAUDOD_STORE ?? join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'plugins', 'store')
 const PORT = 47621
 /** You are away from the computer after so many seconds without the mouse or keyboard, and back when it was touched this recently. */
 export const [AWAY, BACK] = [45, 4]
@@ -56,13 +57,72 @@ export function costumeFor(folder, costumes = {}) {
   const fits = Object.keys(costumes).filter(part => slashes(folder ?? '').includes(slashes(part))).sort((a, b) => b.length - a.length)
   return fits.length > 0 ? costumes[fits[0]] : costumes['*']
 }
-const isName = name => /^[a-z0-9-]+(\/[a-z0-9-]+)?$/.test(name)
-const costumeNamed = name => (name !== undefined && isName(name) ? read(join(COSTUMES, `${name}.json`)) : undefined)
+/** All costume files, by the name that goes with /claudod:costume. Teams are not something to wear. */
 function allCostumes() {
   if (!existsSync(COSTUMES)) return []
   return readdirSync(COSTUMES, { withFileTypes: true })
     .flatMap(one => (one.isDirectory() ? readdirSync(join(COSTUMES, one.name)).map(file => `${one.name}/${file}`) : [one.name]))
-    .filter(file => file.endsWith('.json')).map(file => file.slice(0, -5)).filter(name => costumeNamed(name)?.team === undefined)
+    .filter(file => /\.json$/i.test(file)).map(file => file.slice(0, -5)).filter(name => { const it = read(join(COSTUMES, `${name}.json`)); return it !== undefined && it.team === undefined })
+}
+/** The one that is meant, however it is written. Its pack can be left out if only one is called that. */
+function nameLike(text = '') {
+  const [all, like] = [allCostumes(), text.normalize('NFC').trim().toLowerCase()]
+  const known = all.map(name => [name, name.normalize('NFC').toLowerCase()])
+  const loose = known.filter(([, name]) => name.split('/').at(-1) === like)
+  return known.find(([, name]) => name === like)?.[0] ?? (loose.length === 1 ? loose[0][0] : undefined)
+}
+const costumeNamed = text => { const name = nameLike(text); return name === undefined ? undefined : read(join(COSTUMES, `${name}.json`)) }
+
+const SPARE = [...'0123456789BDEFHIJMPQSUWXZjsz']
+/** One costume out of parts of several. Each may have given the same letter another color, so they get letters of their own. */
+export function sewn(parts) {
+  const all = { name: 'Mixed', colors: {} }
+  for (const [slot, from] of Object.entries(parts)) {
+    if (from?.[slot] === undefined) continue
+    const its = {}
+    for (const [letter, color] of Object.entries(from.colors ?? {})) {
+      const same = Object.keys(all.colors).find(other => all.colors[other] === color)
+      const free = same ?? SPARE.find(one => all.colors[one] === undefined)
+      if (free === undefined) continue
+      its[letter] = free; all.colors[free] = color
+    }
+    const inked = text => [...text].map(letter => its[letter] ?? letter).join('')
+    const { picture, sleeves } = from[slot]
+    all[slot] = { ...from[slot], picture: picture.map(inked), ...(typeof sleeves === 'string' && { sleeves: inked(sleeves) }) }
+    // From behind he is never seen on the phone.
+    delete all[slot].back
+  }
+  return all
+}
+
+/** What was picked in the wardrobe of cak3d-clawd, if it is there. That is only looked at, and only for what he wears. */
+function wardrobe() {
+  const file = existsSync(STORE) ? readdirSync(STORE).find(name => /^cak3d-clawd_.*\.json$/.test(name)) : undefined
+  return (file && read(join(STORE, file))) || {}
+}
+const folderKey = path => { const plain = path.replaceAll('\\', '/').replace(/(?<=[^/:])\/+$/, ''); return /^([a-z]:|\/\/)/i.test(plain) ? plain.toLowerCase() : plain }
+/** Which of those counts in this chat: the chat's own, or else the folder's that it is in. `undefined` if neither is in use. */
+export function pickedFor({ places } = {}, session = '', folder = '') {
+  if (places?.isOn !== true) return undefined
+  const own = Object.hasOwn(places.session ?? {}, session) ? places.session[session] : undefined
+  if (own?.isUsed === true) return own.everyone?.him ?? {}
+  const here = folderKey(folder)
+  const key = Object.keys(places.folder ?? {}).filter(one => places.folder[one]?.isUsed === true && (here === one || here.startsWith(`${one}/`))).sort((a, b) => b.length - a.length)[0]
+  return key === undefined ? undefined : places.folder[key].everyone?.him ?? {}
+}
+/** The same as a costume. What he comes with is drawn by the mod itself, so only costumes from files can go to the phone. */
+function costumeOf(look) {
+  if (look === undefined) return undefined
+  const names = Object.entries(look).filter(([slot, id]) => ['hat', 'clothes', 'accessory'].includes(slot) && typeof id === 'string')
+  if (names.length === 0) return { name: 'Nothing' }
+  const parts = Object.fromEntries(names.filter(([, id]) => id.startsWith('own:')).map(([slot, id]) => [slot, costumeNamed(id.slice(4))]).filter(([slot, from]) => from?.[slot] !== undefined))
+  return Object.keys(parts).length === 0 ? undefined : sewn(parts)
+}
+
+/** What he wears for a chat: what was picked for it here, in the wardrobe for the chat or its folder, here for its project, or in the wardrobe for all. */
+export function worn(session, folder) {
+  const [{ chats, costumes }, closet] = [config(), wardrobe()]
+  return costumeNamed(chats?.[short(session ?? '')]?.wears) ?? costumeOf(pickedFor(closet, session, folder)) ?? costumeNamed(costumeFor(folder, costumes)) ?? costumeOf(closet.worn?.him)
 }
 
 // ---- The phone ----
@@ -75,10 +135,10 @@ async function post(address, path, body, token) {
   return { status: answer.status, body: await answer.json().catch(() => ({})) }
 }
 /** Tells the phone, and tries again if it is asleep or out of reach. */
-async function say(kind, id, folder, tries = 4) {
-  const { phone, token, costumes } = config()
+async function say(kind, id, { session, folder }, tries = 4) {
+  const { phone, token } = config()
   if (!phone || !token) return 'not paired'
-  const body = { kind, id: short(id), costume: costumeNamed(costumeFor(folder, costumes)) }
+  const body = { kind, id: short(id), costume: worn(session, folder) }
   for (let i = 0; i < tries; i++) {
     if (i > 0) await sleep(4000 * i)
     try { const { status } = await post(phone, '/say', body, token); return status === 200 ? 'ok' : status === 401 ? 'refused' : `answered ${status}` } catch { /* Out of reach just now. */ }
@@ -103,6 +163,7 @@ function watchYou() {
 
 // ---- What happens then ----
 
+const whereOf = e => ({ session: e.session_id, folder: e.cwd })
 const fileOf = name => join(WAITING, name)
 const clean = () => { for (const name of existsSync(WAITING) ? readdirSync(WAITING) : []) try { if (Date.now() - statSync(fileOf(name)).mtimeMs > HOURS) rmSync(fileOf(name)) } catch { /* Gone already. */ } }
 const drop = name => { try { rmSync(fileOf(name)) } catch { /* It wasn't waiting. */ } }
@@ -112,7 +173,7 @@ const dropAll = (e, whose) => { for (const name of existsSync(WAITING) ? readdir
  * Stays until it is answered. The phone only hears of it once you have left the computer, and hears that it is over
  * once it was answered or you are back: from then on you can see for yourself.
  */
-async function wait(name, folder) {
+async function wait(name, where) {
   mkdirSync(WAITING, { recursive: true })
   if (existsSync(fileOf(name))) return
   writeFileSync(fileOf(name), '')
@@ -124,11 +185,11 @@ async function wait(name, folder) {
     while (isWaiting()) {
       const idle = await you.idle()
       const isAway = idle === undefined ? Date.now() - began > 20_000 : idle >= AWAY
-      if (!isTold && isAway && isWaiting()) isTold = (await say('need', name, folder)) === 'ok'
+      if (!isTold && isAway && isWaiting()) isTold = (await say('need', name, where)) === 'ok'
       else if (isTold && idle !== undefined && idle < BACK) break
       await sleep(isTold || isAway ? pace : Math.min(pace, 2000))
     }
-    if (isTold) await say('clear', name, folder)
+    if (isTold) await say('clear', name, where)
   } finally { you.stop(); drop(name) }
 }
 
@@ -138,14 +199,14 @@ async function over(e, kind) {
   if (since === undefined || Date.now() - since < number('CLAUDOD_LONG', LONG) * 1000) return
   const you = watchYou()
   const idle = await you.idle(); you.stop()
-  if (idle === undefined || idle >= AWAY) await say(kind, `${e.session_id} ${Date.now()}`, e.cwd, 2)
+  if (idle === undefined || idle >= AWAY) await say(kind, `${e.session_id} ${Date.now()}`, whereOf(e), 2)
 }
 
 async function hook(e) {
   const { token } = config()
   if (!token) return
   const { is, name } = meaning(e)
-  if (is === 'need') { clean(); return wait(name, e.cwd) }
+  if (is === 'need') { clean(); return wait(name, whereOf(e)) }
   if (is === 'answered') return drop(name)
   if (is === 'began') { dropAll(e, 'main'); mkdirSync(WAITING, { recursive: true }); return writeFileSync(fileOf(`${sessionOf(e)}-began`), String(Date.now())) }
   if (is === 'paused') return dropAll(e, 'main')
@@ -165,15 +226,30 @@ async function pair(address = '', code = '') {
     return 'Paired. Clawd will come by when Claude needs you.'
   } catch { return 'The phone can’t be reached. Is Tailscale on at both ends, and is Clawd switched on in the app?' }
 }
-function costume(part, name) {
-  const all = config()
-  if (part === undefined) return [`Costumes: ${allCostumes().join(', ') || 'none'}`, ...Object.entries(all.costumes ?? {}).map(([where, what]) => `${where}: ${what}`)].join('\n')
-  if (name === undefined || costumeNamed(name) === undefined) return `There is no costume “${name ?? ''}”. There are: ${allCostumes().join(', ') || 'none'}`
-  save({ ...all, costumes: { ...all.costumes, [part]: name } })
-  return `In folders with “${part}” in their path he wears ${name}.`
+const HERE = () => process.env.CLAUDE_CODE_SESSION_ID
+function costume(part, ...rest) {
+  const [all, name] = [config(), rest.join(' ')]
+  const session = HERE()
+  const chat = session === undefined ? undefined : short(session)
+  if (part === undefined) return [`Costumes: ${allCostumes().join(', ') || 'none'}`, `This chat: ${all.chats?.[chat]?.wears ?? 'nothing of its own'}`, `Here he wears now: ${worn(session, process.cwd())?.name ?? 'nothing'}`, ...Object.entries(all.costumes ?? {}).map(([where, what]) => `${where}: ${what}`)].join('\n')
+  const isChat = part === 'chat'
+  if (isChat && chat === undefined) return 'Which chat this is can’t be told from here. Use /claudod:costume in the chat itself.'
+  const isOff = name === 'off'
+  const wears = isOff ? undefined : nameLike(name)
+  if (!isOff && wears === undefined) return `There is no costume “${name}”. There are: ${allCostumes().join(', ') || 'none'}`
+  if (isChat) {
+    const { [chat]: _, ...others } = all.chats ?? {}
+    // The latest are kept.
+    const kept = Object.entries({ ...others, ...(!isOff && { [chat]: { wears, at: Date.now() } }) }).sort((a, b) => b[1].at - a[1].at).slice(0, 200)
+    save({ ...all, chats: Object.fromEntries(kept) })
+    return isOff ? 'This chat goes by its project again.' : `For this chat he wears ${wears} on the phone.`
+  }
+  const { [part]: _, ...others } = all.costumes ?? {}
+  save({ ...all, costumes: isOff ? others : { ...others, [part]: wears } })
+  return isOff ? `There is nothing special for “${part}” any more.` : `In folders with “${part}” in their path he wears ${wears} on the phone.`
 }
 async function test() {
-  const how = await say('done', `test ${Date.now()}`, process.cwd(), 1)
+  const how = await say('done', `test ${Date.now()}`, { session: HERE(), folder: process.cwd() }, 1)
   return how === 'ok' ? 'Clawd is on his way to your phone.' : how === 'not paired' ? 'Not paired yet: press “Pair a computer” in the app.' : how === 'refused' ? 'The phone doesn’t know this computer any more. Pair them again.' : `The phone is ${how}.`
 }
 
@@ -182,5 +258,5 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
   if (verb === 'hook') {
     // Whatever goes wrong here is never Claude's problem.
     try { let text = ''; for await (const part of process.stdin) text += part; await hook(JSON.parse(text)) } catch { /* Then he stays at home. */ }
-  } else console.log(verb === 'pair' ? await pair(...rest) : verb === 'costume' ? costume(...rest) : verb === 'test' ? await test() : 'pair <address> <code> | costume [<part of a path> <costume>] | test')
+  } else console.log(verb === 'pair' ? await pair(...rest) : verb === 'costume' ? costume(...rest) : verb === 'test' ? await test() : 'pair <address> <code> | costume [chat|<part of a path> <costume>|off] | test')
 }

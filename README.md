@@ -45,18 +45,23 @@ He doesn't come at all while you are at your computer, and he stops when you are
 
 ## Costumes
 
-He wears what your Clawd wears: costumes in the format of [CAK3D_Claude](https://github.com/real-CAK3D/CAK3D_Claude), from `~/.claude/cak3d-clawd/costumes`. Pick one for each project by a part of its folder's path:
+He wears what your Clawd wears: costumes in the format of [CAK3D_Claude](https://github.com/real-CAK3D/CAK3D_Claude), from `~/.claude/cak3d-clawd/costumes`. Pick one for a single chat, from within it, or for a project, by a part of its folder's path:
 
 ```
+/claudod:costume chat pack/name
 /claudod:costume my-project pack/name
 ```
+
+With `off` instead of a costume it is undone.
+
+If you have CAK3D_Claude, you needn't do any of that: what you pick in its wardrobe under **Costumes by folder and session** counts on the phone too. Only costumes from files can come along, not the ones that are built in. What counts first: the chat's own from here, the wardrobe's for the chat, the wardrobe's for the folder, the project's from here, and then what he wears everywhere.
 
 ## Privacy
 
 - The computer sends the phone three things: what kind of thing happened, a scrambled id, and the costume. Never what you or Claude wrote, and not the project's name or folder.
 - It goes straight from one to the other over your own Tailscale network. There is no server and no tracking.
 - The phone listens on its Tailscale address only, and only to the computer you paired.
-- On the computer, the plugin looks at how long ago the mouse or keyboard was touched, not at what was pressed. It keeps scrambled ids of what is waiting in `~/.claudod`, and the phone's address and key.
+- On the computer, the plugin looks at how long ago the mouse or keyboard was touched, not at what was pressed. It keeps scrambled ids of what is waiting in `~/.claudod`, the phone's address and key, and what he wears where. If you have CAK3D_Claude, it looks up in there what you picked for him to wear.
 - He never unlocks the phone and can't answer for you.
 
 ## Building

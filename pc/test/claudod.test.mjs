@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { costumeFor, meaning } from '../claudod.mjs'
+import { costumeFor, meaning, pickedFor, sewn } from '../claudod.mjs'
 
 const SCRIPT = fileURLToPath(new URL('../claudod.mjs', import.meta.url))
 const sleep = ms => new Promise(done => setTimeout(done, ms))
@@ -24,12 +24,16 @@ async function world(idle) {
   await new Promise(done => phone.listen(0, '127.0.0.1', done))
   const costumes = join(home, 'costumes'); mkdirSync(join(costumes, 'my'), { recursive: true })
   writeFileSync(join(costumes, 'my', 'hat.json'), '{"name":"Hat","hat":{"picture":["rr"]}}')
+  writeFileSync(join(costumes, 'my', 'Red Coat.json'), '{"name":"Coat","colors":{"s":"#111111"},"clothes":{"picture":["ss"],"sleeves":"s"}}')
+  writeFileSync(join(costumes, 'my', 'crown.json'), '{"name":"Crown","colors":{"s":"#222222"},"hat":{"picture":["sr"]}}')
+  mkdirSync(join(home, 'store'))
+  const picks = all => writeFileSync(join(home, 'store', 'cak3d-clawd_x-1.json'), JSON.stringify(all))
   const idleFile = join(home, 'idle'); writeFileSync(idleFile, String(idle))
   writeFileSync(join(home, 'config.json'), JSON.stringify({ phone: '127.0.0.1', token: 't', costumes: { secretproject: 'my/hat' } }))
-  const env = { ...process.env, CLAUDOD_HOME: home, CLAUDOD_COSTUMES: costumes, CLAUDOD_PORT: String(phone.address().port), CLAUDOD_IDLE: idleFile, CLAUDOD_PACE: '50', CLAUDOD_LONG: '0' }
+  const env = { ...process.env, CLAUDOD_HOME: home, CLAUDOD_COSTUMES: costumes, CLAUDOD_STORE: join(home, 'store'), CLAUDE_CODE_SESSION_ID: 's', CLAUDOD_PORT: String(phone.address().port), CLAUDOD_IDLE: idleFile, CLAUDOD_PACE: '50', CLAUDOD_LONG: '0' }
   const run = (args, input = '') => new Promise(done => { const p = spawn(process.execPath, [SCRIPT, ...args], { env }); let out = ''; p.stdout.on('data', d => (out += d)); p.on('exit', () => done(out.trim())); p.stdin.end(input) })
   const hook = e => run(['hook'], JSON.stringify({ session_id: 's', cwd: 'G:\\SecretProject\\app', ...e }))
-  return { heard, hook, run, home, touch: n => writeFileSync(idleFile, String(n)), end: () => phone.close(), waiting: () => (existsSync(join(home, 'waiting')) ? readdirSync(join(home, 'waiting')) : []) }
+  return { heard, picks, hook, run, home, touch: n => writeFileSync(idleFile, String(n)), end: () => phone.close(), waiting: () => (existsSync(join(home, 'waiting')) ? readdirSync(join(home, 'waiting')) : []) }
 }
 const ASK = { tool_name: 'Bash', tool_input: { command: 'rm hush-hush' } }
 
@@ -93,4 +97,41 @@ test('the costume that says most about the folder', () => {
   assert.equal(costumeFor('G:\\Work\\Shop\\app', { work: 'a', 'work/shop': 'b', '*': 'c' }), 'b')
   assert.equal(costumeFor('/home/me', { work: 'a', '*': 'c' }), 'c')
   assert.equal(costumeFor('/home/me', {}), undefined)
+})
+
+const away = async (w, session_id = 's') => {
+  await w.hook({ session_id, hook_event_name: 'UserPromptSubmit' }); await w.hook({ session_id, hook_event_name: 'Stop' })
+  return w.heard.at(-1).costume
+}
+test('a chat has its own costume, and the other chats in the project keep theirs', async () => {
+  const w = await world(100)
+  assert.match(await w.run(['costume', 'chat', 'crown']), /my\/crown/)
+  assert.equal((await away(w)).name, 'Crown')
+  assert.equal((await away(w, 'other')).name, 'Hat')
+  await w.run(['costume', 'chat', 'off'])
+  assert.equal((await away(w)).name, 'Hat')
+  assert.doesNotMatch(readFileSync(join(w.home, 'config.json'), 'utf8'), /"s"/); w.end()
+})
+test('what was picked in the wardrobe counts, for the folder and more so for the chat', async () => {
+  const w = await world(100)
+  const look = him => ({ everyone: { him, minis: [] }, isUsed: true, at: 1 })
+  const places = { isOn: true, folder: { 'g:/secretproject': look({ hat: 'own:my/crown', clothes: 'own:my/red coat' }) }, session: { s: look({ clothes: 'own:my/red coat' }) } }
+  w.picks({ places })
+  const [chat, folder] = [await away(w), await away(w, 'other')]
+  assert.equal(chat.hat, undefined); assert.ok(chat.clothes)
+  assert.ok(folder.hat && folder.clothes)
+  w.picks({ places: { ...places, isOn: false } })
+  assert.equal((await away(w)).name, 'Hat')
+  // A built-in one can't be sent, so the project's stands in.
+  w.picks({ places: { isOn: true, folder: {}, session: { s: look({ hat: 'wizard' }) } } })
+  assert.equal((await away(w)).name, 'Hat'); w.end()
+})
+test('parts of two costumes keep their own colors', () => {
+  const one = sewn({ hat: { colors: { s: '#222222' }, hat: { picture: ['sr'] } }, clothes: { colors: { s: '#111111' }, clothes: { picture: ['ss'], sleeves: 's' } } })
+  assert.equal(one.colors[one.hat.picture[0][0]], '#222222'); assert.equal(one.hat.picture[0][1], 'r')
+  assert.equal(one.colors[one.clothes.picture[0][0]], '#111111'); assert.equal(one.colors[one.clothes.sleeves], '#111111')
+})
+test('only the folder itself and what is in it', () => {
+  const all = { places: { isOn: true, session: {}, folder: { 'g:/work': { isUsed: true, everyone: { him: { hat: 'a' } } } } } }
+  assert.deepEqual(pickedFor(all, 'x', 'G:\\Work\\app\\'), { hat: 'a' }); assert.equal(pickedFor(all, 'x', 'G:\\Workshop'), undefined)
 })

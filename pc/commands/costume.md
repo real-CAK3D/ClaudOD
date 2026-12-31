@@ -1,6 +1,15 @@
 ---
-description: "What Clawd wears on your phone for a project: /claudod:costume <part of the folder's path> <costume>"
-argument-hint: "<part of the folder's path> <costume, such as pack/name>"
+description: "What Clawd wears on your phone, for this chat or for a project: /claudod:costume chat <costume>"
+argument-hint: "chat <costume> | <part of the project's path> <costume> | off instead of a costume"
 allowed-tools: Bash(node *)
 ---
-Run `node "${CLAUDE_PLUGIN_ROOT}/claudod.mjs" costume $ARGUMENTS`, with quotes around a part that has spaces, and tell the person what it says in one line. Without arguments it lists what there is.
+The person asked: $ARGUMENTS
+
+Run one of these with Bash, and tell them in one line what it says:
+
+- for this chat: `node "${CLAUDE_PLUGIN_ROOT}/claudod.mjs" costume chat <costume>`
+- for every chat in a project: `node "${CLAUDE_PLUGIN_ROOT}/claudod.mjs" costume "<part of the project's path>" <costume>`
+- to undo either: `off` in place of the costume
+- to see the costumes there are and what he wears here: `node "${CLAUDE_PLUGIN_ROOT}/claudod.mjs" costume`
+
+If they name a costume and nothing else, it is for this chat. If they describe one, look at the list and take the one that fits.
