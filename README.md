@@ -4,7 +4,7 @@
 
 Clawd lives on your phone's lock screen. When Claude Code needs you and you have left your computer, he peeks up from the bottom of the screen, looks around and knocks on the glass.
 
-> **Early version (0.2.0).** The visits work on a Galaxy Z Fold, the only phone they have been tried on so far. The stand is new and has only been tested on a computer.
+> **Early version (0.3.0).** The visits work on a Galaxy Z Fold, the only phone they have been tried on so far. The stand is new and has only been tested on a computer.
 
 ## What he does
 
@@ -29,12 +29,17 @@ He doesn't come at all while you are at your computer, and he stops when you are
 
 ## On the stand
 
-Half open a folding phone, or lean any phone against something, and press **Put him on the stand** (or hold his icon). He has the upper half and you have a drawing pad below. He:
+Half open a folding phone, or lean any phone against something, and press **Put him on the stand** (or hold his icon). He:
 
-- types while Claude works, and says in how many chats
+- types while Claude works
 - waves with a "!" when Claude needs you, even if you are at your computer. Tap him to open the Claude app
 - is glad when it is done, and falls asleep when nothing happens for ten minutes
-- looks at your finger while you draw, and likes to be petted
+- likes to be petted
+
+With more than one chat he shares the screen: he has one half, and on the other is a small Clawd for every chat, in its costume, that says how it is going. By himself he goes to the one that needs you, or else to one that is at work.
+
+- **Tap a small one** to have him follow that chat, with its costume and its boss. Tap it again to let him choose.
+- **The eye** in the corner hides the small ones, and shows them again. If a hidden one needs you, there is a red "!" on it.
 
 ### Boss fight
 

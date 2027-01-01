@@ -7,19 +7,16 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
-import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = android.app.Application::class)
 class StandActivityTest {
-    @Test fun `it opens, hears, and keeps the drawing`() {
-        val file = File(RuntimeEnvironment.getApplication().filesDir, "doodle.txt").apply { writeText("b 0.5000 0.5000") }
+    @Test fun `it opens, hears, and closes`() {
         val stand = Robolectric.buildActivity(StandActivity::class.java).setup()
         assertTrue(StandActivity.isOpen)
         stand.get().show(Scene.DONE, """{"name":"x","hat":{"picture":["rr"]}}""")
         stand.pause()
         assertFalse(StandActivity.isOpen); assertNull(StandActivity.current)
-        assertEquals("b 0.5000 0.5000", file.readText())
     }
     @Test fun `the service hears work and says that he is on the stand`() {
         Prefs(RuntimeEnvironment.getApplication()).apply { isOn = true; token = "t" }

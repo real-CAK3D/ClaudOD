@@ -1,6 +1,6 @@
 {
   "name": "claudod",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Clawd pops up on your phone when Claude needs you, and keeps away when you are busy",
   "author": { "name": "CAK3D" },
   "repository": "https://github.com/real-CAK3D/ClaudOD",

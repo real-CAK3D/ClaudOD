@@ -3,37 +3,45 @@ package com.cak3d.claudod
 import android.app.Activity
 import android.content.Intent
 import android.content.IntentFilter
+import android.hardware.*
 import android.os.*
 import android.view.*
-import java.io.File
 
-/** Him on the desk while Claude works, with a drawing pad. */
-class StandActivity : Activity() {
+/** Him on the desk while Claude works, with a small one for every chat. */
+class StandActivity : Activity(), SensorEventListener {
     private lateinit var view: StandView
-    private val file get() = File(filesDir, "doodle.txt")
     private val handler = Handler(Looper.getMainLooper())
     private val awake = object : Runnable { override fun run() { stayAwake(); handler.postDelayed(this, 30_000) } }
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         if (Prefs(this).isOn) LinkService.sync(this)
-        view = StandView(this, try { Doodle.read(file.readText()) } catch (_: Exception) { Doodle() })
+        val prefs = Prefs(this)
+        view = StandView(this)
+        view.isAlone = prefs.isAlone
+        view.onAlone = { prefs.isAlone = it }
         view.onHim = { if (view.mood == Mood.ASK) LinkService.openClaude(this) }
         setContentView(view)
         window.insetsController?.apply { systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE; hide(WindowInsets.Type.systemBars()) }
     }
-    override fun onResume() { super.onResume(); current = this; isOpen = true; view.crowd.touch(System.currentTimeMillis()); handler.post(awake); view.invalidate() }
+    override fun onResume() { super.onResume(); current = this; isOpen = true; view.crowd.touch(System.currentTimeMillis()); handler.post(awake); view.invalidate()
+        val sensors = getSystemService(SensorManager::class.java)
+        sensors.getDefaultSensor(Sensor.TYPE_HINGE_ANGLE)?.let { sensors.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL) }
+    }
+    /** Half open nothing should lie across the fold. */
+    override fun onSensorChanged(e: SensorEvent) { view.isBent = e.values[0] in 30f..150f }
+    override fun onAccuracyChanged(s: Sensor?, a: Int) {}
     override fun onPause() {
         if (current === this) { current = null; isOpen = false }
         handler.removeCallbacksAndMessages(null)
-        try { file.writeText(view.doodle.write()) } catch (_: Exception) {}
+        getSystemService(SensorManager::class.java).unregisterListener(this)
         super.onPause()
     }
 
     fun look() { stayAwake(); view.invalidate() }
     fun show(scene: Scene, costume: String?) {
-        if (scene == Scene.DONE || scene == Scene.FAIL) view.crowd.end(scene == Scene.DONE, System.currentTimeMillis())
-        if (costume != null) view.wears(costume)
+        // The chats tell him that themselves. This is for a visit while none is known.
+        view.visit(scene, costume)
         look()
     }
 

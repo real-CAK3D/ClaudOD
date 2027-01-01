@@ -7,100 +7,139 @@ import android.view.View
 import android.view.WindowInsets
 import kotlin.math.*
 
-/** Where he is and where the pad is: one above the other, so that a fold in the middle parts them, or side by side if it is low and wide. */
-fun halves(w: Int, h: Int): Pair<IntArray, IntArray> =
-    if (w > h * 1.5f) intArrayOf(0, 0, w / 2, h) to intArrayOf(w / 2, 0, w, h) else intArrayOf(0, 0, w, h / 2) to intArrayOf(0, h / 2, w, h)
+/**
+ * Where he is, and where the small ones are if there is a shelf for them: one above the other, or side by side if it is low and wide.
+ * A screen that folds is about square. Bent, each half is for itself, also when there is nothing on the other.
+ */
+fun rooms(w: Int, h: Int, hasShelf: Boolean, isBent: Boolean): Pair<Rect4, Rect4?> {
+    val folds = isBent && max(w, h) < 1.5f * min(w, h)
+    if (!hasShelf && !folds) return Rect4(0, 0, w, h) to null
+    val (him, rest) = if (w > h * 1.5f || (folds && h > w)) Rect4(0, 0, w / 2, h) to Rect4(w / 2, 0, w, h) else Rect4(0, 0, w, h / 2) to Rect4(0, h / 2, w, h)
+    return him to rest.takeIf { hasShelf }
+}
+data class Rect4(val left: Int, val top: Int, val right: Int, val bottom: Int) { val wide get() = right - left; val high get() = bottom - top }
 
-class StandView(c: Context, val doodle: Doodle, private val clock: () -> Long = System::currentTimeMillis) : View(c) {
+/** In how many columns so many of them are largest, if each is so much wider than high. */
+fun columns(n: Int, wide: Float, high: Float, shape: Float): Int = (1..maxOf(1, n)).maxBy { min(wide / it / shape, high / ceil(n / it.toFloat())) }
+
+class StandView(c: Context, private val clock: () -> Long = System::currentTimeMillis) : View(c) {
     private val spare = Crowd()
     val crowd get() = LinkService.current?.crowd ?: spare
     var mood = Mood.IDLE; private set
     var onHim: () -> Unit = {}
+    var onAlone: (Boolean) -> Unit = {}
+    /** Whether the small ones are hidden, and whether the phone is half open. */
+    var isAlone = false; set(v) { field = v; invalidate() }
+    var isBent = false; set(v) { if (field != v) { field = v; invalidate() } }
 
     private val d = resources.displayMetrics.density
     private val him = Figure(Costume.NONE)
     private val foe = Figure(Costume.NONE)
-    private var worn: String? = null
+    private val small = Figure(Costume.NONE)
+    /** What was read already, as they are drawn many times a second. */
+    private val closet = HashMap<String, Costume>()
+    private fun wearing(json: String?): Costume = if (json == null) Costume.NONE else { if (closet.size > 60) closet.clear(); closet.getOrPut(json) { Costume.parse(json) ?: Costume.NONE } }
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Costume.COLORS['w']!!; textAlign = Paint.Align.CENTER; typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD) }
-    private val path = Path()
-    private var color = 'w'
-    /** Where the finger is, for him to look at, and until when he is glad that he was petted. */
-    private var finger: PointF? = null
+    /** Until when he is glad that he was petted. */
     private var petted = 0L
-    private var isDrawing = false
     private var safe = Rect()
+    /** A visit that belongs to no chat, such as from the buttons in the app. */
+    private var visitor: Scene? = null
+    private var visitorCostume: String? = null
+    private var came = 0L
 
-    init { setBackgroundColor(Color.BLACK); contentDescription = "Clawd on the stand, with a drawing pad below him" }
+    init { setBackgroundColor(Color.BLACK); contentDescription = "Clawd on the stand, with a small one for every chat" }
 
-    fun wears(json: String?) { if (json != null && json != worn) { worn = json; him.costume = Costume.parse(json) ?: Costume.NONE } }
-    fun moodNow() = crowd.mood(clock(), LinkService.current?.isNeeded == true)
+    fun visit(scene: Scene, costume: String?) { visitor = scene; visitorCostume = costume; came = clock() }
+    fun moodNow(): Mood {
+        val now = clock()
+        if (crowd.all(now).isEmpty() && now - came < Crowd.SHOWS) when (visitor) { Scene.DONE -> return Mood.DONE; Scene.FAIL -> return Mood.FAIL; else -> {} }
+        return crowd.mood(now, LinkService.current?.isNeeded == true)
+    }
 
     override fun onApplyWindowInsets(i: WindowInsets): WindowInsets { i.getInsets(WindowInsets.Type.displayCutout()).let { c -> safe = Rect(c.left, c.top, c.right, c.bottom) }; invalidate(); return i }
 
-    // ---- Drawing on the pad ----
+    // ---- The shelf with the small ones ----
 
-    private val tools get() = PENS.length + 2
-    private val toolSize get() = min(52 * d, pad().width() / (tools + 1f))
-    private fun pad(): RectF { val (_, p) = halves(width, height); return RectF(p[0].toFloat(), p[1].toFloat(), p[2].toFloat(), p[3].toFloat()) }
-    private fun tool(i: Int): RectF { val p = pad(); val s = toolSize; val x = p.centerX() + (i - tools / 2f) * s; val y = p.bottom - max(safe.bottom.toFloat(), 14 * d) - s; return RectF(x, y, x + s, y + s) }
+    /** With only one chat there is nobody else to show. */
+    private fun hasShelf(all: List<Chat>) = !isAlone && all.size > 1
+    private fun eye() = (52 * d).let { s -> RectF(width - s - 6 * d, height - s - max(safe.bottom.toFloat(), 6 * d), width - 6 * d, height - max(safe.bottom.toFloat(), 6 * d)) }
+    private fun seats(n: Int, shelf: Rect4): List<RectF> {
+        val high = shelf.high - 64 * d - safe.bottom; val cols = columns(n, shelf.wide.toFloat(), high, 1f); val rows = ceil(n / cols.toFloat()).toInt()
+        val w = shelf.wide / cols.toFloat(); val h = high / rows
+        return List(n) { i ->
+            // The last row is in the middle, also if it isn't full.
+            val inRow = if (i / cols == rows - 1) n - cols * (rows - 1) else cols
+            val x = shelf.left + (shelf.wide - inRow * w) / 2 + i % cols * w
+            RectF(x, shelf.top + i / cols * h, x + w, shelf.top + (i / cols + 1) * h)
+        }
+    }
 
     @Suppress("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        val p = pad(); val side = min(p.width(), p.height())
-        val now = clock()
-        when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                crowd.touch(now); (context as? StandActivity)?.look()
-                val at = (0 until tools).firstOrNull { tool(it).contains(e.x, e.y) }
-                when {
-                    at != null -> { if (at < PENS.length) color = PENS[at] else if (at == PENS.length) doodle.undo() else doodle.wipe() }
-                    p.contains(e.x, e.y) -> { isDrawing = true; finger = PointF(e.x, e.y); doodle.begin(color, (e.x - p.left) / side, (e.y - p.top) / side) }
-                    else -> { petted = now; onHim() }
-                }
-            }
-            MotionEvent.ACTION_MOVE -> if (isDrawing) {
-                // The pen stops at the edge of the pad.
-                fun put(x: Float, y: Float) = doodle.go((x.coerceIn(p.left, p.right) - p.left) / side, (y.coerceIn(p.top, p.bottom) - p.top) / side)
-                for (i in 0 until e.historySize) put(e.getHistoricalX(i), e.getHistoricalY(i))
-                put(e.x, e.y); finger = PointF(e.x, e.y)
-            }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { isDrawing = false; finger = null }
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) return true
+        if (e.actionMasked != MotionEvent.ACTION_UP) return super.onTouchEvent(e)
+        val now = clock(); val all = crowd.all(now)
+        val (room, shelf) = rooms(width, height, hasShelf(all), isBent)
+        crowd.touch(now)
+        val seat = shelf?.let { seats(all.size, it).indexOfFirst { r -> r.contains(e.x, e.y) } } ?: -1
+        when {
+            all.size > 1 && eye().contains(e.x, e.y) -> { isAlone = !isAlone; onAlone(isAlone) }
+            seat >= 0 -> crowd.pick(all[seat].id)
+            e.x < room.right && e.y < room.bottom -> { petted = now; onHim() }
         }
+        (context as? StandActivity)?.look()
         invalidate()
         return true
     }
 
-    private fun drawPad(g: Canvas) {
-        val p = pad(); val side = min(p.width(), p.height())
-        paint.color = 0xFF141312.toInt(); g.drawRect(p, paint)
-        g.save(); g.clipRect(p); g.translate(p.left, p.top)
-        ink.strokeWidth = 6 * d
-        for (line in doodle.lines) {
-            ink.color = Costume.COLORS[line.color] ?: continue
-            path.rewind(); path.moveTo(line.points[0] * side, line.points[1] * side)
-            // A dot is a line to where it is already.
-            if (line.points.size == 2) path.lineTo(line.points[0] * side + 0.1f, line.points[1] * side)
-            for (i in 2 until line.points.size step 2) path.lineTo(line.points[i] * side, line.points[i + 1] * side)
-            g.drawPath(path, ink)
-        }
-        g.restore()
-        if (doodle.lines.isEmpty() && !isDrawing) { text.textSize = 16 * d; text.alpha = 110; g.drawText("Draw here", p.centerX(), p.centerY(), text) }
-        for (i in 0 until tools) {
-            val r = tool(i); val cx = r.centerX(); val cy = r.centerY()
-            if (i < PENS.length) {
-                paint.color = Costume.COLORS[PENS[i]]!!; g.drawCircle(cx, cy, toolSize * 0.27f, paint)
-                if (PENS[i] == color) { ink.color = Costume.COLORS['w']!!; ink.strokeWidth = 2 * d; g.drawCircle(cx, cy, toolSize * 0.38f, ink) }
-            } else {
-                ink.color = Costume.COLORS['p']!!; ink.strokeWidth = 2.5f * d; val s = toolSize * 0.2f
-                if (i == PENS.length) { // An arrow back.
-                    g.drawArc(cx - s, cy - s, cx + s, cy + s, 180f, 230f, false, ink); g.drawLine(cx - s, cy, cx - s * 1.7f, cy - s * 0.7f, ink); g.drawLine(cx - s, cy, cx - s * 0.2f, cy - s * 0.7f, ink)
-                } else { // A bin.
-                    g.drawLine(cx - s * 1.2f, cy - s, cx + s * 1.2f, cy - s, ink); g.drawRect(cx - s * 0.85f, cy - s, cx + s * 0.85f, cy + s * 1.2f, ink); g.drawLine(cx - s * 0.4f, cy - s * 1.5f, cx + s * 0.4f, cy - s * 1.5f, ink)
-                }
+    private fun drawShelf(g: Canvas, now: Long, t: Float, all: List<Chat>, shelf: Rect4, focus: Chat?) {
+        paint.color = 0xFF141312.toInt(); g.drawRect(shelf.left.toFloat(), shelf.top.toFloat(), shelf.right.toFloat(), shelf.bottom.toFloat(), paint)
+        for ((i, r) in seats(all.size, shelf).withIndex()) {
+            val c = all[i]; val mood = c.mood(now); val boss = c.boss(now)
+            val inner = RectF(r.left + 6 * d, r.top + 6 * d, r.right - 6 * d, r.bottom - 6 * d)
+            if (c.id == focus?.id) {
+                // A frame around the one he is there for: a bright one if it was picked.
+                paint.color = 0xFF23211F.toInt(); g.drawRoundRect(inner, 14 * d, 14 * d, paint)
+                ink.color = if (crowd.picked == c.id) Costume.COLORS['o']!! else 0xFF4A4743.toInt(); ink.strokeWidth = 2 * d; g.drawRoundRect(inner, 14 * d, 14 * d, ink)
             }
+            text.textSize = min(14 * d, inner.width() / 8)
+            // Hat, a bubble in its place or not, and his legs.
+            val u = max(1f, floor(min(inner.width() / 40f, (inner.height() - text.textSize * 2.2f) / 33f)))
+            // In the middle of his seat, if that is higher than he needs.
+            val floor = inner.bottom - max(0f, inner.height() - 33 * u - text.textSize * 2.2f) / 2
+            small.costume = wearing(c.costume); small.u = u
+            val beat = t + i * 0.37f
+            val jump = if (mood == Mood.ASK) 2 * hop((beat % 1.2f) / 0.35f) else if (mood == Mood.DONE) 2 * hop(beat * 2 % 1f) else 0f
+            small.left = round(inner.centerX() - 12 * u); small.top = round(floor - text.textSize * 1.9f - (20 + jump) * u)
+            val types = mood == Mood.WORK
+            small.draw(g, if (types) -1 + hop(beat * 3 % 1f) else 0f, if (types) -1 + hop((beat * 3 + 0.5f) % 1f) else if (mood == Mood.ASK) 6 + 2 * sin(beat * 12) else 0f, 0f, if (types) 2f else 0f,
+                when (mood) { Mood.ASLEEP -> Eyes.SHUT; Mood.DONE -> Eyes.HAPPY; Mood.FAIL -> Eyes.HURT; else -> if (beat % 3.7f in 1.4f..1.52f) Eyes.SHUT else Eyes.OPEN })
+            if (mood == Mood.ASK) mark(g, inner.right - 16 * d, inner.top + 16 * d, 11 * d)
+            text.alpha = if (mood == Mood.ASK) 255 else 170
+            g.drawText(when {
+                mood == Mood.ASK -> "Needs you"; boss != null && boss.left > 0 -> if (boss.left == 1) "1 test to go" else "${boss.left} tests to go"
+                mood == Mood.WORK -> "Working"; c.state == "done" -> "Done"; c.state == "fail" -> "Went wrong"; else -> "Resting"
+            }, inner.centerX(), floor - text.textSize * 0.6f, text)
         }
+        text.textSize = min(13 * d, shelf.wide / 30f); text.alpha = 120
+        g.drawText(if (crowd.picked == null) "Tap one to follow it" else "Tap it again to let him choose", shelf.left + shelf.wide / 2f, shelf.bottom - max(safe.bottom.toFloat(), 6 * d) - 22 * d, text)
+    }
+    /** A red spot with a "!". */
+    private fun mark(g: Canvas, x: Float, y: Float, r: Float) {
+        paint.color = Costume.COLORS['r']!!; g.drawCircle(x, y, r, paint)
+        paint.color = Costume.COLORS['w']!!; g.drawRect(x - r * 0.13f, y - r * 0.55f, x + r * 0.13f, y + r * 0.15f, paint); g.drawRect(x - r * 0.13f, y + r * 0.33f, x + r * 0.13f, y + r * 0.59f, paint)
+    }
+    /** An eye: open if the rest is to be seen, struck through if it is hidden. */
+    private fun drawEye(g: Canvas, othersAsk: Boolean) {
+        val r = eye(); val x = r.centerX(); val y = r.centerY(); val w = 13 * d
+        ink.color = if (isAlone) 0xFF7A766F.toInt() else Costume.COLORS['p']!!; ink.strokeWidth = 2.2f * d
+        val lid = Path().apply { moveTo(x - w, y); quadTo(x, y - w * 1.15f, x + w, y); quadTo(x, y + w * 1.15f, x - w, y) }
+        g.drawPath(lid, ink); g.drawCircle(x, y, 3.6f * d, ink)
+        if (isAlone) g.drawLine(x - w * 0.8f, y + w * 0.8f, x + w * 0.8f, y - w * 0.8f, ink)
+        if (isAlone && othersAsk) mark(g, r.right - 10 * d, r.top + 10 * d, 9 * d)
     }
 
     // ---- Him ----
@@ -109,34 +148,36 @@ class StandView(c: Context, val doodle: Doodle, private val clock: () -> Long = 
 
     override fun onDraw(g: Canvas) {
         val now = clock(); val t = (now % 3_600_000) / 1000f
-        wears(crowd.costume)
-        mood = crowd.mood(now, LinkService.current?.isNeeded == true)
-        val (a, _) = halves(width, height)
-        g.save(); g.clipRect(a[0], a[1], a[2], a[3])
-        val wide = (a[2] - a[0]).toFloat(); val top = a[1] + safe.top.toFloat(); val high = a[3] - top
+        val all = crowd.all(now); val focus = crowd.focus(now)
+        him.costume = wearing(if (focus != null) focus.costume else visitorCostume)
+        mood = moodNow()
+        val (a, shelf) = rooms(width, height, hasShelf(all), isBent)
+        g.save(); g.clipRect(a.left, a.top, a.right, a.bottom)
+        val wide = a.wide.toFloat(); val top = a.top + safe.top.toFloat(); val high = a.bottom - top
         // Always a little elsewhere, so that nothing burns in.
         val drift = 3 * d * sin(t / 47f)
         // A question is more important than any fight.
-        val boss = if (mood == Mood.ASK) null else crowd.boss(now)
-        if (boss != null) fight(g, now, t, a[0].toFloat(), top, wide, high, boss, drift) else alone(g, now, t, a, top, wide, high, drift)
+        val boss = if (mood == Mood.ASK) null else focus?.boss(now)
+        if (boss != null) fight(g, now, t, a.left.toFloat(), top, wide, high, boss, focus!!, drift) else alone(g, now, t, a, top, wide, high, drift)
         val says = when {
             boss != null && boss.left == 0 -> "All tests pass!"
             mood == Mood.ASK -> "Claude needs you"
             boss != null -> if (boss.left == 1) "1 test to go" else "${boss.left} tests to go"
-            mood == Mood.WORK -> crowd.working(now).let { n -> if (n > 1) "Working in $n chats" else "Working" }
+            mood == Mood.WORK -> "Working"
             mood == Mood.DONE -> "Done"
             mood == Mood.FAIL -> "Something went wrong"
             else -> ""
         }
         text.textSize = min(20 * d, wide / 18); text.alpha = if (mood == Mood.ASK) 255 else 170
-        g.drawText(says, a[0] + wide / 2 + drift, top + 32 * d, text)
+        g.drawText(says, a.left + wide / 2 + drift, top + 32 * d, text)
         g.restore()
-        drawPad(g)
-        postInvalidateDelayed(if (mood == Mood.ASLEEP) 250 else 33)
+        if (shelf != null) drawShelf(g, now, t, all, shelf, focus)
+        if (all.size > 1) drawEye(g, crowd.othersAsk(now))
+        postInvalidateDelayed(if (mood == Mood.ASLEEP && shelf == null) 250 else 33)
     }
 
-    /** His face as large as it fits, down to his chest. */
-    private fun alone(g: Canvas, now: Long, t: Float, a: IntArray, top: Float, wide: Float, high: Float, drift: Float) {
+    /** As large as he fits: down to his chest, or all of him where there is room. */
+    private fun alone(g: Canvas, now: Long, t: Float, a: Rect4, top: Float, wide: Float, high: Float, drift: Float) {
         val above = if (mood == Mood.ASK) 21f else 11f
         val u = max(1f, floor(min(wide / 40f, (high - 40 * d) / (above + 12))))
         him.u = u
@@ -145,13 +186,12 @@ class StandView(c: Context, val doodle: Doodle, private val clock: () -> Long = 
         var jump = if (isGlad) 1.6f * hop(t * 2 % 1f) else 0f
         if (mood == Mood.ASK) jump = 1.5f * hop((t % 1.6f) / 0.35f)
         val breath = if (mood == Mood.ASLEEP) 0.4f * sin(t * 1.3f) else 0f
-        him.left = round(a[0] + wide / 2 - 12 * u + drift); him.top = round(a[3] - 12 * u - (jump + breath) * u)
-        // He watches the finger, and otherwise whatever is going on.
+        val isWhole = high > 48 * u
+        val base = if (isWhole) top + high / 2 + 14 * u - 20 * u else a.bottom - 12 * u
+        him.left = round(a.left + wide / 2 - 12 * u + drift); him.top = round(base - (jump + breath) * u)
         var ex = 0f; var ey = 0f
-        val f = finger
-        if (f != null) { ex = ((f.x - him.left - 12 * u) / (wide / 2) * 3).coerceIn(-3f, 3f); ey = ((f.y - him.top - 6 * u) / (high / 2) * 2).coerceIn(-2f, 2f) }
-        else if (mood == Mood.WORK) { ey = 2f; ex = 2 * sin(t * 1.7f) }
-        else if (mood == Mood.IDLE) { val look = (t / 2.6f).toInt() % 7; ex = round(floatArrayOf(0f, 0f, -3f, 0f, 3f, 0f, 0f)[look]) }
+        if (mood == Mood.WORK) { ey = 2f; ex = 2 * sin(t * 1.7f) }
+        else if (mood == Mood.IDLE) { val look = (t / 2.6f).toInt() % 7; ex = floatArrayOf(0f, 0f, -3f, 0f, 3f, 0f, 0f)[look] }
         val eyes = when { mood == Mood.ASLEEP -> Eyes.SHUT; isGlad -> Eyes.HAPPY; mood == Mood.FAIL -> Eyes.HURT; t % 3.7f in 1.4f..1.52f -> Eyes.SHUT; else -> Eyes.OPEN }
         val types = mood == Mood.WORK
         val armL = if (types) -1 + hop(t * 3 % 1f) else if (isGlad) 5f else 0f
@@ -170,14 +210,14 @@ class StandView(c: Context, val doodle: Doodle, private val clock: () -> Long = 
 
     // ---- The fight ----
 
-    private fun fight(g: Canvas, now: Long, t: Float, x: Float, top: Float, wide: Float, high: Float, boss: Boss, drift: Float) {
+    private fun fight(g: Canvas, now: Long, t: Float, x: Float, top: Float, wide: Float, high: Float, boss: Boss, chat: Chat, drift: Float) {
         val u = max(1f, floor(min(wide / 76f, (high - 64 * d) / 34f)))
-        val ground = top + high - 8 * d
-        val blow = crowd.blow
+        val ground = min(top + high - 8 * d, top + high / 2 + 16 * u)
+        val blow = chat.blow
         val since = if (blow == null) 99f else (now - blow.at) / 1000f
         val fixed = blow?.fixed ?: 0
         val isHit = since < 1.4f && fixed > 0; val isHurt = since < 1.4f && fixed < 0
-        val step = (now - crowd.step) / 1000f
+        val step = (now - chat.step) / 1000f
         val isOver = boss.left == 0
         // A step of Claude's is a swing, and a test that passes now is one that lands.
         val lunge = if (isHit) 12 * hop(since / 0.7f) else if (isHurt) -7 * hop(since / 0.9f) else 4 * hop(step / 0.45f)
@@ -209,7 +249,6 @@ class StandView(c: Context, val doodle: Doodle, private val clock: () -> Long = 
     }
 
     companion object {
-        const val PENS = "waYgbc"
         /** The left half of the boss, a large beetle. The right half is its mirror. 24 wide, 18 high. */
         val BUG = listOf(
             "..vv........",

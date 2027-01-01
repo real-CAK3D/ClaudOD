@@ -168,12 +168,13 @@ test('on the stand he hears of the work and the boss, but not what it is about',
   assert.deepEqual(w.lives.map(one => [one.is, one.left]), [['work', undefined], ['work', 3], ['work', 1], ['work', 0], ['done', 0]])
   assert.doesNotMatch(w.lives.map(one => one.text).join(), /hush|npm|secretproject/i); w.end()
 })
-test('off the stand the phone is left alone', async () => {
+test('off the stand the phone only hears that a turn began and ended', async () => {
   const w = await world(1)
   await w.hook({ hook_event_name: 'UserPromptSubmit' })
   for (let i = 0; i < 3; i++) await w.hook({ hook_event_name: 'PostToolUse', ...ASK })
   await w.hook({ hook_event_name: 'Stop' })
-  assert.equal(w.lives.length, 1); w.end()
+  await w.hook({ hook_event_name: 'SessionEnd' })
+  assert.deepEqual(w.lives.map(one => one.is), ['work', 'done', 'gone']); w.end()
 })
 test('stopped by you, he goes', async () => {
   const w = await world(100)

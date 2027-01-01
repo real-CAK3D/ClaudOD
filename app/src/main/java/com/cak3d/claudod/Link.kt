@@ -107,7 +107,7 @@ class Link(private val pairing: Pairing, private val token: () -> String?, priva
     companion object {
         const val PORT = 47621
         val KINDS = setOf("need", "done", "fail", "clear", "hello", "live")
-        val STATES = setOf("work", "ask", "done", "fail", "rest")
+        val STATES = setOf("work", "ask", "done", "fail", "rest", "gone")
         /** This phone's address in the tailnet. Mobile networks use the same numbers, so it has to be on the VPN's interface. */
         fun tailscale(): InetAddress? {
             if (BuildConfig.ON_LOOPBACK) return InetAddress.getByName("127.0.0.1")

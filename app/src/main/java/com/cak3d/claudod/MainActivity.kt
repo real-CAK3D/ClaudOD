@@ -49,7 +49,7 @@ class MainActivity : Activity() {
         val mayShow = Settings.canDrawOverlays(this)
         val mayWake = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
         button("Put him on the stand") { startActivity(Intent(this, StandActivity::class.java)) }
-        words("Half open the phone and set it down. He keeps you company while Claude works, fights a boss when tests fail, and you can draw below him.", 14f, SOFT)
+        words("Half open the phone and set it down. He keeps you company while Claude works, and fights a boss when tests fail. Every chat has a small one below him: tap one to follow it, and hide the rest with the eye.", 14f, SOFT)
         section("1. What he may do")
         step("Appear on top", "So he can come up on the lock screen and over other apps.", mayShow) { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) }
         step("Notifications", "A quiet one stays while Claude waits.", mayNotify) { if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1) }

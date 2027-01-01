@@ -13,6 +13,8 @@ class Prefs(c: Context) {
     var showsWords: Boolean get() = flag("words", true); set(v) = put("words", v)
     var buzzes: Boolean get() = flag("buzz", true); set(v) = put("buzz", v)
     var corner: Corner get() = Corner.entries.getOrElse(p.getInt("corner", 0)) { Corner.SMALL }; set(v) = p.edit().putInt("corner", v.ordinal).apply()
+    /** Whether only the one he is there for is to be seen on the stand. */
+    var isAlone: Boolean get() = flag("alone", false); set(v) = put("alone", v)
     /** What the paired computer proves itself with. */
     var token: String? get() = p.getString("token", null); set(v) = p.edit().putString("token", v).apply()
 }

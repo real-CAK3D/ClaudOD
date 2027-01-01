@@ -190,7 +190,8 @@ async function live(e, is, patience = 3000) {
   const { phone, token } = config()
   const stand = read(STAND) ?? { isOn: false, at: 0 }
   const since = Date.now() - stand.at
-  if (is !== 'work' && !stand.isOn) return
+  // That a turn began and that it ended is always told, or the phone would show a chat at work that no longer is.
+  if (is === 'ask' && !stand.isOn) return
   if (is === 'work' && since < (stand.isOn ? 1000 : 60_000) && e.hook_event_name !== 'UserPromptSubmit' && e.isNews !== true) return
   const save = isOn => { mkdirSync(HOME, { recursive: true }); writeFileSync(STAND, JSON.stringify({ isOn, at: Date.now() })) }
   // Written before it is asked, or many steps at once would all ask.
@@ -282,7 +283,7 @@ async function hook(e) {
   if (is === 'done' || is === 'fail') { dropAll(e, 'main'); await Promise.all([over(e, is), live(e, is)]); return }
   // These two are waited for, so they have to be quick.
   if (is === 'stopped') { dropAll(e, 'main'); drop(`${sessionOf(e)}-began`); return live(e, 'rest', 800) }
-  if (is === 'ended') { dropAll(e, ''); return live(e, 'rest', 800) }
+  if (is === 'ended') { dropAll(e, ''); return live(e, 'gone', 800) }
 }
 
 // ---- By hand ----

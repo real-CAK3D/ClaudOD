@@ -21,9 +21,9 @@ import java.io.FileOutputStream
 class LooksTest {
     private val start = 1_800_000_000_000L
     private val wardrobe = System.getenv("COSTUMES")?.let { File(it).listFiles()?.filter { f -> f.extension == "json" }?.sorted()?.map(File::readText) }.orEmpty()
-    private fun shot(name: String, w: Int, h: Int, doodle: Doodle = Doodle(), after: Long = 1000, set: (StandView) -> Unit = {}): Bitmap {
+    private fun shot(name: String, w: Int, h: Int, after: Long = 1000, set: (StandView) -> Unit = {}): Bitmap {
         var now = start
-        val view = StandView(RuntimeEnvironment.getApplication(), doodle) { now }
+        val view = StandView(RuntimeEnvironment.getApplication()) { now }
         view.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY)); view.layout(0, 0, w, h)
         view.crowd.touch(start); set(view)
         now = start + after
@@ -31,7 +31,7 @@ class LooksTest {
         File("build/shots").mkdirs(); FileOutputStream("build/shots/$name.png").use { b.compress(Bitmap.CompressFormat.PNG, 90, it) }
         return b
     }
-    private fun StandView.say(state: String, costume: Int, left: Int? = null, most: Int? = left, at: Long = start) = crowd.hear("a", News(state, left, most), wardrobe.getOrNull(costume), at)
+    private fun StandView.say(state: String, costume: Int, left: Int? = null, most: Int? = left, at: Long = start, id: String = "a") = crowd.hear(id, News(state, left, most), wardrobe.getOrNull(costume), at)
 
     @Test fun moods() {
         val clay = Costume.CLAY
@@ -52,13 +52,23 @@ class LooksTest {
         shot("boss-falls", 2208, 1840, after = 700) { it.say("work", 2, 2, at = start - 5000); it.say("work", 2, 0, 2) }
         shot("boss-cover", 1080, 2520) { it.say("work", 3, 3, 4) }
     }
-    @Test fun pad() {
-        val doodle = Doodle()
-        val b = shot("pad", 1080, 2520, doodle) { v ->
-            fun touch(what: Int, x: Float, y: Float) = v.dispatchTouchEvent(MotionEvent.obtain(0, 0, what, x, y, 0))
-            touch(MotionEvent.ACTION_DOWN, 300f, 1600f); touch(MotionEvent.ACTION_MOVE, 500f, 1900f); touch(MotionEvent.ACTION_MOVE, 800f, 1500f); touch(MotionEvent.ACTION_UP, 800f, 1500f)
+    private fun StandView.tap(x: Float, y: Float) { for (what in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) dispatchTouchEvent(MotionEvent.obtain(0, 0, what, x, y, 0)) }
+    private fun StandView.five() { say("work", 2, id = "a"); say("ask", 1, id = "b"); say("work", 3, 3, id = "c"); say("done", 0, id = "d"); say("rest", 4, id = "e") }
+    @Test fun shelf() {
+        shot("shelf-inner", 2208, 1840) { it.five() }
+        shot("shelf-cover", 1080, 2520) { it.five() }
+        shot("shelf-wide", 2520, 1080) { it.five() }
+        shot("shelf-two", 2208, 1840) { it.say("work", 2, id = "a"); it.say("work", 4, id = "b") }
+        shot("shelf-many", 1080, 2520) { for (i in 0 until 12) it.say(if (i == 4) "ask" else "work", i % 5, id = "$i") }
+        shot("shelf-picked", 2208, 1840) { v ->
+            v.five()
+            // The third of five in a row.
+            v.tap(1104f, 1300f); assertEquals("c", v.crowd.picked)
         }
-        assertEquals(1, doodle.lines.size); assertEquals(6, doodle.lines[0].points.size)
-        assertEquals(Costume.COLORS['w'], b.getPixel(400, 1750))
+        shot("shelf-hidden", 1080, 2520) { v ->
+            v.five(); v.crowd.pick("a"); var said: Boolean? = null; v.onAlone = { said = it }
+            v.tap(1080 - 80f, 2520 - 80f); assertEquals(true, said); assertTrue(v.isAlone)
+        }
+        shot("bent-hidden", 2208, 1840) { it.five(); it.crowd.pick("c"); it.isAlone = true; it.isBent = true }
     }
 }
