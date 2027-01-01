@@ -27,6 +27,7 @@
         <!-- Exported for the shortcut on his icon. It takes nothing from whoever opens it. -->
         <activity android:name=".StandActivity" android:exported="true" android:theme="@style/Peek" android:launchMode="singleTask" android:resizeableActivity="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboardHidden|fontScale"/>
+        <activity android:name=".CostumeActivity" android:exported="false" android:launchMode="singleTop" android:resizeableActivity="true"/>
         <service android:name=".LinkService" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Listens for the user's own computer, to show when it needs an answer"/>

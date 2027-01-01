@@ -28,7 +28,7 @@ class LinkTest {
         assertTrue(at(100, 64)); assertTrue(at(100, 104)); assertTrue(at(100, 127))
         assertFalse(at(100, 63)); assertFalse(at(100, 128)); assertFalse(at(192, 168))
     }
-    private fun ask(raw: String) = Link(Pairing { 0 }, { "secret" }, {}) {}.answer(raw.byteInputStream()).first.take(3)
+    private fun ask(raw: String) = Link(Pairing { 0 }, { a -> Computer("c", null, "secret").takeIf { same("Bearer secret", a) } }, { "t" }) {}.answer(raw.byteInputStream()).first.take(3)
     @Test fun `without the token nobody gets in`() {
         assertEquals("401", ask("POST /say HTTP/1.1\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}"))
         assertEquals("401", ask("POST /say HTTP/1.1\r\nContent-Type: application/json\r\nContent-Length: 2\r\nAuthorization: Bearer wrong\r\n\r\n{}"))

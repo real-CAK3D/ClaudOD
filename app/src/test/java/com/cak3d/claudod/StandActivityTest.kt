@@ -19,7 +19,7 @@ class StandActivityTest {
         assertFalse(StandActivity.isOpen); assertNull(StandActivity.current)
     }
     @Test fun `the service hears work and says that he is on the stand`() {
-        Prefs(RuntimeEnvironment.getApplication()).apply { isOn = true; token = "t" }
+        Prefs(RuntimeEnvironment.getApplication()).apply { isOn = true }
         val service = Robolectric.buildService(LinkService::class.java).create()
         val stand = Robolectric.buildActivity(StandActivity::class.java).setup()
         val crowd = service.get().crowd

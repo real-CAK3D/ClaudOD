@@ -16,6 +16,7 @@ import android.widget.*
 /** What he may do, which computer he listens to, and how much of a pest he is. */
 class MainActivity : Activity() {
     private lateinit var prefs: Prefs
+    private lateinit var computers: Computers
     private lateinit var list: LinearLayout
     private var code: String? = null
     private val handler = Handler(Looper.getMainLooper())
@@ -23,7 +24,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        prefs = Prefs(this)
+        prefs = Prefs(this); computers = Computers(this)
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(12), dp(20), dp(32)) }
         setContentView(ScrollView(this).apply {
             setBackgroundColor(BACK); clipToPadding = false; addView(list)
@@ -31,14 +32,14 @@ class MainActivity : Activity() {
         })
         window.insetsController?.setSystemBarsAppearance(0, WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS)
     }
-    override fun onResume() { super.onResume(); LinkService.onChanged = { if (prefs.token != null && code != null && !pairs) { code = null }; fill() }; if (prefs.isOn) LinkService.sync(this); fill() }
+    override fun onResume() { super.onResume(); LinkService.onChanged = { if (code != null && !pairs) code = null; fill() }; if (prefs.isOn) LinkService.sync(this); fill() }
     override fun onPause() { super.onPause(); LinkService.onChanged = null }
     override fun onDestroy() { handler.removeCallbacksAndMessages(null); super.onDestroy() }
     override fun onRequestPermissionsResult(r: Int, p: Array<out String>, g: IntArray) { super.onRequestPermissionsResult(r, p, g); fill() }
 
     /** Whether the code on the screen is still waiting for a computer. */
-    private var before: String? = null
-    private val pairs get() = prefs.token == before
+    private var before: List<Computer> = emptyList()
+    private val pairs get() = computers.all() == before
 
     private fun fill() {
         list.removeAllViews()
@@ -49,7 +50,7 @@ class MainActivity : Activity() {
         val mayShow = Settings.canDrawOverlays(this)
         val mayWake = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
         button("Put him on the stand") { startActivity(Intent(this, StandActivity::class.java)) }
-        words("Half open the phone and set it down. He keeps you company while Claude works, and fights a boss when tests fail. Every chat has a small one below him: tap one to follow it, and hide the rest with the eye.", 14f, SOFT)
+        words("Half open the phone and set it down. He keeps you company while Claude works, and fights a boss when tests fail. Every chat has a small one below him: tap one to follow it, hold it to dress it, and hide the rest with the eye. Tap the large one to open his chat.", 14f, SOFT)
         section("1. What he may do")
         step("Appear on top", "So he can come up on the lock screen and over other apps.", mayShow) { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) }
         step("Notifications", "A quiet one stays while Claude waits.", mayNotify) { if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1) }
@@ -61,18 +62,19 @@ class MainActivity : Activity() {
         val address = LinkService.current?.address
         if (prefs.isOn) words(if (address != null) "Listening at $address" else "Tailscale isn’t connected. Turn it on and he starts listening.", 14f, if (address != null) MINT else GOLD)
 
-        section("3. Your computer")
-        words(if (prefs.token != null) "Paired." else "Not paired yet.", 15f, if (prefs.token != null) MINT else SOFT)
+        section("3. Your computers")
+        val paired = computers.all()
+        if (paired.isEmpty()) words("Not paired yet.", 15f, SOFT)
+        for (one in paired) { words("✓ ${one.called}", 16f, MINT); button("Forget ${one.called}") { computers.forget(one.id); Closet(this).forget(one.id); code = null; fill() } }
         code?.let {
             words(it.chunked(3).joinToString(" "), 40f, PAPER)
             words("Within two minutes, type this in Claude Code on your computer:\n/claudod:pair ${address ?: "<address>"} $it", 14f, SOFT, true)
         }
-        if (address != null) button(if (prefs.token == null) "Pair a computer" else "Pair another computer instead") {
-            before = prefs.token; code = LinkService.pairing.open(); fill()
+        if (address != null) button(if (paired.isEmpty()) "Pair a computer" else "Pair another computer") {
+            before = computers.all(); code = LinkService.pairing.open(); fill()
             handler.removeCallbacksAndMessages("code")
             handler.postDelayed({ code = null; LinkService.pairing.close(); fill() }, "code", 120_000)
         }
-        if (prefs.token != null) button("Forget this computer") { prefs.token = null; code = null; fill() }
 
         section("How he is")
         toggle("Be a pest", prefs.isPest, "Knocks four times in under three minutes. If you don’t answer you’re busy, so then he waits 10, 30 and 60 minutes. Off: he knocks once before he waits.") { prefs.isPest = it }

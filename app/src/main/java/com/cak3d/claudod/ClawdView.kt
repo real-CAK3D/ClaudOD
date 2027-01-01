@@ -31,7 +31,9 @@ class ClawdView(c: Context, guests: List<Guest>, private val words: Boolean, pri
     private val clock: () -> Long = android.os.SystemClock::uptimeMillis) : View(c) {
     var onKnock: () -> Unit = {}
     var onOver: () -> Unit = {}
-    var onTapped: () -> Unit = {}
+    /** The one that was tapped, or held. */
+    var onTapped: (Guest) -> Unit = {}
+    var onHeld: (Guest) -> Unit = {}
     var onElsewhere: () -> Unit = {}
     var onFlicked: () -> Unit = {}
     /** There are more of them than before. */
@@ -51,16 +53,19 @@ class ClawdView(c: Context, guests: List<Guest>, private val words: Boolean, pri
     }
     private val ones = guests.map { One(it) }.toMutableList()
     private val d = resources.displayMetrics.density
-    private val room get() = if (most == null) 6 else 4
+    private val room get() = if (most == null) MOST else (resources.displayMetrics.heightPixels * 0.8f / rowHigh).toInt().coerceIn(1, MOST)
+    private val rowHigh get() = max(HIGH * (most ?: 1f) * d, if (hasNames) 48 * d else 0f)
     /** Who is to be seen. If there are too many, those who need an answer come first. */
     private val seen get() = if (ones.size <= room) ones else ones.sortedBy { it.scene != Scene.NEED }.take(room)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var isOver = false
     private val knocks = if (isCalm) listOf(2.8f, 3.1f) else listOf(2.7f, 2.95f, 3.2f, 5.0f, 5.25f, 5.5f)
 
+    private fun at(e: MotionEvent) = seen.firstOrNull { it.spot.contains(e.x, e.y) }
     private val hands = GestureDetector(c, object : GestureDetector.SimpleOnGestureListener() {
         override fun onDown(e: MotionEvent) = true
-        override fun onSingleTapUp(e: MotionEvent): Boolean { if (seen.any { it.spot.contains(e.x, e.y) }) onTapped() else onElsewhere(); return true }
+        override fun onSingleTapUp(e: MotionEvent): Boolean { at(e)?.let { onTapped(it.guest) } ?: onElsewhere(); return true }
+        override fun onLongPress(e: MotionEvent) { at(e)?.let { performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); onHeld(it.guest) } }
         override fun onFling(a: MotionEvent?, b: MotionEvent, vx: Float, vy: Float): Boolean { onFlicked(); return true }
     })
     @Suppress("ClickableViewAccessibility")
@@ -91,7 +96,7 @@ class ClawdView(c: Context, guests: List<Guest>, private val words: Boolean, pri
     // ---- Where everyone is ----
 
     /** In the corner: how wide and high this has to be. */
-    fun cornerSize(): Pair<Int, Int> { val p = (most ?: 1f) * d; return (WIDE * p + if (hasNames) TAG * d else 0f).toInt() to (max(HIGH * p, if (hasNames) 48 * d else 0f) * seen.size).toInt() }
+    fun cornerSize(): Pair<Int, Int> { val p = (most ?: 1f) * d; return (WIDE * p + if (hasNames) TAG * d else 0f).toInt() to (rowHigh * seen.size).toInt() }
     private val hasNames get() = words && ones.any { it.guest.name != null }
 
     override fun onDraw(g: Canvas) {
@@ -150,7 +155,7 @@ class ClawdView(c: Context, guests: List<Guest>, private val words: Boolean, pri
         if (one.linesFor != wide to size) {
             val g = one.guest; one.linesFor = wide to size
             one.lines = if (g.name == null) listOfNotNull(one.scene.words.ifEmpty { null }?.let { layout(it, size, PAPER, wide, 2) }) else listOfNotNull(
-                g.project?.takeIf { g.title != null }?.let { layout(it, size * 0.72f, SOFT, wide, 1) },
+                g.place?.takeIf { g.title != null }?.let { layout(it, size * 0.72f, SOFT, wide, 1) },
                 layout(g.name!!, size * 1.1f, PAPER, wide, 2),
                 layout(one.scene.does.ifEmpty { "Thanks!" }, size * 0.9f, colorOf(one.scene), wide, 1))
         }
@@ -164,7 +169,7 @@ class ClawdView(c: Context, guests: List<Guest>, private val words: Boolean, pri
     private fun tag(g: Canvas, one: One, cell: RectF, t: Float, more: Int) {
         val wide = TAG * d - 20 * d; val it = one.guest
         val name = layout(it.name!!, 14 * d, PAPER, wide, 1)
-        val how = layout(one.scene.does.ifEmpty { "Thanks!" } + (if (it.title != null && it.project != null) " · ${it.project}" else "") + (if (more > 0) " · +$more more" else ""), 12 * d, colorOf(one.scene), wide, 1)
+        val how = layout(one.scene.does.ifEmpty { "Thanks!" } + (if (it.title != null && it.place != null) " · ${it.place}" else "") + (if (more > 0) " · +$more more" else ""), 12 * d, colorOf(one.scene), wide, 1)
         val w = max(name.getLineWidth(0), how.getLineWidth(0)) + 20 * d; val h = name.height + how.height + 10 * d
         val a = fade(one, t); val box = RectF(cell.left - w, cell.centerY() - h / 2, cell.left, cell.centerY() + h / 2)
         paint.color = 0xFF1F1E1D.toInt(); paint.alpha = a * 235 / 255; g.drawRoundRect(box, 10 * d, 10 * d, paint)
@@ -244,6 +249,8 @@ class ClawdView(c: Context, guests: List<Guest>, private val words: Boolean, pri
     companion object {
         /** How much room his name has in the corner, in dp. */
         const val TAG = 210f
+        /** How many there can be at once. */
+        const val MOST = 9
         private const val PAPER = 0xFFF4F1EA.toInt()
         private const val SOFT = 0xFFB5B0A6.toInt()
     }

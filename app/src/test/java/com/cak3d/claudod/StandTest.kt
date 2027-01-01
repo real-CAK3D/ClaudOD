@@ -57,7 +57,7 @@ class StandTest {
         fun ask(body: String): Pair<String, Said?> {
             var heard: Said? = null
             val raw = "POST /say HTTP/1.1\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\nAuthorization: Bearer s\r\n\r\n$body"
-            return Link(Pairing { 0 }, { "s" }, {}, { true }) { heard = it }.answer(raw.byteInputStream()).second to heard
+            return Link(Pairing { 0 }, { a -> Computer("c", null, "s").takeIf { same("Bearer s", a) } }, { "t" }, { true }) { heard = it }.answer(raw.byteInputStream()).second to heard
         }
         val (answer, said) = ask("""{"kind":"live","id":"ab","is":"work","left":2,"most":5}""")
         assertTrue(answer.contains("\"stand\":true")); assertEquals(News("work", 2, 5), said!!.news)

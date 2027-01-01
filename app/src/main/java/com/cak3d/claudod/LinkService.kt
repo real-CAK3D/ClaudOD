@@ -19,6 +19,8 @@ class LinkService : Service() {
     val crowd = Crowd()
     val isNeeded get() = pester.waiting
     private lateinit var prefs: Prefs
+    private lateinit var computers: Computers
+    lateinit var closet: Closet; private set
     private lateinit var wake: PowerManager.WakeLock
     private lateinit var link: Link
     private val party = Party()
@@ -36,7 +38,7 @@ class LinkService : Service() {
     override fun onCreate() {
         super.onCreate()
         current = this
-        prefs = Prefs(this)
+        prefs = Prefs(this); computers = Computers(this); closet = Closet(this)
         wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "claudod:visit").apply { setReferenceCounted(false) }
         getSystemService(NotificationManager::class.java).apply {
             createNotificationChannel(NotificationChannel("link", "Listening", NotificationManager.IMPORTANCE_MIN))
@@ -45,7 +47,7 @@ class LinkService : Service() {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         startForeground(1, Notification.Builder(this, "link").setSmallIcon(R.drawable.ic_note).setContentTitle("Clawd is listening")
             .setContentText("He comes by when Claude needs you").setContentIntent(open).setOngoing(true).build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        link = Link(pairing, { prefs.token }, { prefs.token = it; handler.post(::changed) }, { StandActivity.isOpen }, { said ->
+        link = Link(pairing, computers::by, { name -> computers.add(name).token.also { handler.post(::changed) } }, { StandActivity.isOpen }, { from, mark -> closet.has(from.id, mark) }, { from, all -> closet.fill(from.id, all) }, { said ->
             if (said.kind != "live") wake.acquire(15_000)
             handler.post { hear(said) }
         })
@@ -76,7 +78,10 @@ class LinkService : Service() {
     internal fun hear(s: Said) {
         val now = System.currentTimeMillis()
         pester.isPest = prefs.isPest
-        fun guest(scene: Scene) = Guest(s.chat, scene, s.costume, s.project, s.title)
+        s.from?.name?.let { computers.named(s.from.id, it) }
+        // With only one computer there is no need to say which.
+        val computer = if (computers.all().size > 1) s.from?.called else null
+        fun guest(scene: Scene) = Guest(s.chat, scene, s.costume, s.project, s.title, s.open, computer)
         when (s.kind) {
             "need" -> { party.forget(s.chat); pester.need(s.id, guest(Scene.NEED), now); note(); schedule() }
             "clear" -> {
@@ -86,7 +91,7 @@ class LinkService : Service() {
                 if (pester.guests.none { it.chat == s.chat }) { overlay?.thanks(s.chat); PeekActivity.current?.view?.thanks(s.chat) }
             }
             "live" -> {
-                crowd.hear(s.id, s.news ?: return, s.costume, now, s.title ?: s.project)
+                crowd.hear(s.id, s.news ?: return, s.costume, now, guest(Scene.DONE))
                 if (s.news.state == "work" || s.news.state == "gone") { party.forget(s.chat); note() }
                 StandActivity.current?.look()
             }
@@ -153,8 +158,9 @@ class LinkService : Service() {
 
     // ---- Where he is seen ----
 
-    private fun present(guests: List<Guest>, calm: Boolean, quiet: Boolean) {
-        if (!Settings.canDrawOverlays(this) || guests.isEmpty()) return
+    private fun present(all: List<Guest>, calm: Boolean, quiet: Boolean) {
+        if (!Settings.canDrawOverlays(this) || all.isEmpty()) return
+        val guests = all.map { it.copy(costume = closet.worn(it)) }
         val km = getSystemService(KeyguardManager::class.java)
         val isLit = getSystemService(PowerManager::class.java).isInteractive
         // On the stand he is there already.
@@ -177,7 +183,8 @@ class LinkService : Service() {
         view.isQuiet = quiet
         view.onKnock = ::buzz
         view.onOver = ::hideOverlay
-        view.onTapped = { hideOverlay(); seen(); openClaude(this) }
+        view.onTapped = { hideOverlay(); seen(); openClaude(this, it.open) }
+        view.onHeld = { hideOverlay(); startActivity(CostumeActivity.intent(this, it)) }
         view.onElsewhere = { hideOverlay(); seen() }
         view.onFlicked = { hideOverlay(); flicked() }
         val at = WindowManager.LayoutParams(0, 0, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -205,11 +212,11 @@ class LinkService : Service() {
     /** A quiet one stays for whoever waits, and for a while for who is done. */
     private fun note() {
         val nm = getSystemService(NotificationManager::class.java)
-        val all = party.guests(pester.guests, System.currentTimeMillis()).map { if (prefs.showsWords) it else it.copy(project = null, title = null) }
+        val all = party.guests(pester.guests, System.currentTimeMillis()).map { if (prefs.showsWords) it else it.copy(project = null, title = null, computer = null) }
         val first = all.firstOrNull() ?: return nm.cancel(2)
-        val open = PendingIntent.getActivity(this, 2, claude(this) ?: Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val open = PendingIntent.getActivity(this, 2, claude(this, if (all.size == 1) first.open else null) ?: Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val b = Notification.Builder(this, "need").setSmallIcon(R.drawable.ic_note).setVisibility(Notification.VISIBILITY_PUBLIC).setContentIntent(open).setAutoCancel(true).setOnlyAlertOnce(true)
-        if (all.size == 1) b.setContentTitle(first.says).setContentText(first.project.takeIf { first.title != null } ?: if (first.scene == Scene.NEED) "Something is waiting for your answer" else null)
+        if (all.size == 1) b.setContentTitle(first.says).setContentText(first.place.takeIf { first.title != null } ?: if (first.scene == Scene.NEED) "Something is waiting for your answer" else null)
         else b.setContentTitle("News from ${all.size} chats").setContentText(all.joinToString(", ") { it.says }).setStyle(Notification.InboxStyle().also { s -> all.take(6).forEach { s.addLine(it.says) } })
         if (!pester.waiting) b.setTimeoutAfter(Party.KEEPS)
         nm.notify(2, b.build())
@@ -224,8 +231,19 @@ class LinkService : Service() {
         private fun changed() { onChanged?.invoke() }
 
         fun sync(c: Context) { val i = Intent(c, LinkService::class.java); if (Prefs(c).isOn) c.startForegroundService(i) else c.stopService(i) }
-        fun claude(c: Context): Intent? = c.packageManager.getLaunchIntentForPackage("com.anthropic.claude")
-        fun openClaude(c: Context) { c.startActivity((claude(c) ?: Intent(c, MainActivity::class.java)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        /** The Claude app, at that chat if it is known where that is. These links are in Anthropic's help: "Open the Claude mobile app with a link". */
+        fun claude(c: Context, chat: String? = null): Intent? {
+            if (chat != null) for (link in listOf("claude://code/$chat", "https://claude.ai/code/$chat")) {
+                val i = Intent(Intent.ACTION_VIEW, Uri.parse(link)).setPackage(CLAUDE)
+                if (i.resolveActivity(c.packageManager) != null) return i
+            }
+            return c.packageManager.getLaunchIntentForPackage(CLAUDE)
+        }
+        private const val CLAUDE = "com.anthropic.claude"
+        fun openClaude(c: Context, chat: String? = null) {
+            val at = claude(c, chat) ?: Intent(c, MainActivity::class.java)
+            try { c.startActivity(at.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) { c.startActivity((claude(c) ?: Intent(c, MainActivity::class.java)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        }
     }
 }
 

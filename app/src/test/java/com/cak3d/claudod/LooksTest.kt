@@ -31,7 +31,7 @@ class LooksTest {
         File("build/shots").mkdirs(); FileOutputStream("build/shots/$name.png").use { b.compress(Bitmap.CompressFormat.PNG, 90, it) }
         return b
     }
-    private fun StandView.say(state: String, costume: Int, left: Int? = null, most: Int? = left, at: Long = start, id: String = "a") = crowd.hear(id, News(state, left, most), wardrobe.getOrNull(costume), at, names.getOrNull(id[0] - 'a')?.second)
+    private fun StandView.say(state: String, costume: Int, left: Int? = null, most: Int? = left, at: Long = start, id: String = "a") = crowd.hear(id, News(state, left, most), wardrobe.getOrNull(costume), at, names.getOrNull(id[0] - 'a')?.let { Guest(id, Scene.DONE, project = it.first, title = it.second) })
 
     @Test fun moods() {
         val clay = Costume.CLAY
@@ -72,7 +72,7 @@ class LooksTest {
         shot("bent-hidden", 2208, 1840) { it.five(); it.crowd.pick("c"); it.isAlone = true; it.isBent = true }
     }
 
-    private val names = listOf("Corner Shop" to "Fix the missing receipts and refunds", "Corner Shop" to "Opening hours", "Weather" to "Snow on the hill", "Stars" to "Is there a way to have all of the planets turn at the speed they really do", "Sleigh" to "Lists & gifts", "Arcade" to "Laser sound", "App" to "Seven", "App" to "Eight")
+    private val names = listOf("Corner Shop" to "Fix the missing receipts and refunds", "Corner Shop" to "Opening hours", "Weather" to "Snow on the hill", "Stars" to "Is there a way to have all of the planets turn at the speed they really do", "Sleigh" to "Lists & gifts", "Arcade" to "Laser sound", "App" to "Seven", "App" to "Eight", "App" to "Nine", "App" to "Ten", "App" to "Eleven")
     private fun guest(i: Int, scene: Scene) = Guest("$i", scene, wardrobe.getOrNull(i % 5), names[i].first, names[i].second)
     /** A visit as it is after so many milliseconds, on what would be behind it. */
     private fun visit(name: String, w: Int, h: Int, guests: List<Guest>, corner: Corner? = null, words: Boolean = true, at: Long = 4000, meanwhile: (ClawdView) -> Unit = {}): ClawdView {
@@ -92,6 +92,8 @@ class LooksTest {
         visit("visit-one", 1080, 2520, three.take(1)); visit("visit-two", 1080, 2520, three.take(2)); visit("visit-three", 1080, 2520, three)
         visit("visit-plain", 1080, 2520, listOf(Guest("x", Scene.NEED))); visit("visit-nowords", 1080, 2520, three, words = false)
         visit("visit-eight", 1080, 2520, List(8) { guest(it, if (it == 7) Scene.NEED else Scene.DONE) })
+        visit("visit-nine", 1080, 2520, List(9) { guest(it, Scene.entries[it % 3]) }); visit("visit-nine-inner", 2208, 1840, List(9) { guest(it, Scene.entries[it % 3]) }); visit("visit-eleven", 1080, 2520, List(11) { guest(it, Scene.DONE) })
+        visit("corner-nine", 1080, 1700, List(9) { guest(it, Scene.entries[it % 3]) }, Corner.SMALL)
         visit("visit-inner", 2208, 1840, three); visit("visit-inner-one", 2208, 1840, listOf(guest(3, Scene.NEED))); visit("visit-wide", 2520, 1080, three)
         for (size in Corner.entries) visit("corner-${size.name.lowercase()}", 1080, 900, three, size)
         visit("corner-one", 1080, 900, listOf(guest(3, Scene.NEED)), Corner.SMALL)
@@ -105,5 +107,17 @@ class LooksTest {
             repeat(300) { v.draw(Canvas(Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888))); now += 33 }
             assertEquals(if (quiet) 0 else 2, felt); assertFalse(v.join(listOf(guest(2, Scene.NEED)), false))
         }
+    }
+    @Test fun `the one that is tapped or held is the one that is meant`() {
+        val v = visit("visit-tapped", 1080, 2520, listOf(guest(0, Scene.NEED), guest(1, Scene.DONE))); var tapped: String? = null; var held: String? = null; var elsewhere = 0
+        v.onTapped = { tapped = it.chat }; v.onHeld = { held = it.chat }; v.onElsewhere = { elsewhere++ }
+        fun touch(x: Float, y: Float, long: Boolean) {
+            val t = android.os.SystemClock.uptimeMillis(); v.dispatchTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, x, y, 0))
+            if (long) org.robolectric.shadows.ShadowLooper.idleMainLooper(1500, java.util.concurrent.TimeUnit.MILLISECONDS)
+            v.dispatchTouchEvent(MotionEvent.obtain(t, android.os.SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, x, y, 0))
+        }
+        touch(540f, 1100f, false); assertEquals("0", tapped); touch(540f, 2350f, false); assertEquals("1", tapped); assertNull(held)
+        tapped = null; touch(540f, 1100f, true); assertEquals("0", held); assertNull(tapped); assertEquals(0, elsewhere)
+        touch(20f, 1100f, false); assertEquals(1, elsewhere)
     }
 }

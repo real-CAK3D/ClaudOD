@@ -8,8 +8,8 @@ android {
         applicationId = "com.cak3d.claudod"
         minSdk = 31
         targetSdk = 36
-        versionCode = 6
-        versionName = "0.4.0"
+        versionCode = 7
+        versionName = "0.5.0"
         // Only for the emulator, which has no Tailscale: gradlew assembleDebug -PonLoopback=true
         buildConfigField("boolean", "ON_LOOPBACK", (project.findProperty("onLoopback") ?: "false").toString())
     }

@@ -15,12 +15,12 @@ const until = async (what, ms = 8000) => { for (const end = Date.now() + ms; Dat
 /** A phone that writes down what it hears, and a computer that was last touched `idle` seconds ago. */
 async function world(idle) {
   const home = mkdtempSync(join(tmpdir(), 'claudod-'))
-  const [heard, lives, stand] = [[], [], { isOn: false }]
+  const [heard, lives, stand, closets] = [[], [], { isOn: false }, []]
   const phone = createServer(async (q, a) => {
     let text = ''; for await (const part of q) text += part
     const said = { path: q.url, by: q.headers.authorization, text, ...JSON.parse(text) }
-    if (said.kind === 'live') lives.push(said); else heard.push(said)
-    a.setHeader('Content-Type', 'application/json').end(q.url === '/pair' ? '{"token":"t"}' : JSON.stringify({ stand: stand.isOn }))
+    if (q.url === '/closet') closets.push(said); else if (said.kind === 'live') lives.push(said); else heard.push(said)
+    a.setHeader('Content-Type', 'application/json').end(q.url === '/pair' ? '{"token":"t"}' : JSON.stringify({ stand: stand.isOn, closet: said.closet === undefined || closets.some(one => one.mark === said.closet) }))
   })
   await new Promise(done => phone.listen(0, '127.0.0.1', done))
   const costumes = join(home, 'costumes'); mkdirSync(join(costumes, 'my'), { recursive: true })
@@ -28,14 +28,14 @@ async function world(idle) {
   writeFileSync(join(costumes, 'my', 'Red Coat.json'), '{"name":"Coat","colors":{"s":"#111111"},"clothes":{"picture":["ss"],"sleeves":"s"}}')
   writeFileSync(join(costumes, 'my', 'crown.json'), '{"name":"Crown","colors":{"s":"#222222"},"hat":{"picture":["sr"]}}')
   mkdirSync(join(home, 'store')); mkdirSync(join(home, 'sessions'))
-  writeFileSync(join(home, 'sessions', '1.json'), '{"sessionId":"s","name":"Fix it"}')
+  writeFileSync(join(home, 'sessions', '1.json'), '{"sessionId":"s","name":"Fix it","bridgeSessionId":"session_01abcdefgh"}')
   const picks = all => writeFileSync(join(home, 'store', 'cak3d-clawd_x-1.json'), JSON.stringify(all))
   const idleFile = join(home, 'idle'); writeFileSync(idleFile, String(idle))
   writeFileSync(join(home, 'config.json'), JSON.stringify({ phone: '127.0.0.1', token: 't', costumes: { secretproject: 'my/hat' } }))
   const env = { ...process.env, CLAUDOD_HOME: home, CLAUDOD_COSTUMES: costumes, CLAUDOD_STORE: join(home, 'store'), CLAUDE_CONFIG_DIR: home, CLAUDE_CODE_SESSION_ID: 's', CLAUDOD_PORT: String(phone.address().port), CLAUDOD_IDLE: idleFile, CLAUDOD_PACE: '50', CLAUDOD_LONG: '0' }
   const run = (args, input = '') => new Promise(done => { const p = spawn(process.execPath, [SCRIPT, ...args], { env }); let out = ''; p.stdout.on('data', d => (out += d)); p.on('exit', () => done(out.trim())); p.stdin.end(input) })
   const hook = e => run(['hook'], JSON.stringify({ session_id: 's', cwd: 'G:\\SecretProject\\app', ...e }))
-  return { heard, lives, stand, picks, hook, run, home, touch: n => writeFileSync(idleFile, String(n)), end: () => phone.close(), waiting: () => (existsSync(join(home, 'waiting')) ? readdirSync(join(home, 'waiting')) : []) }
+  return { heard, lives, closets, stand, picks, hook, run, home, touch: n => writeFileSync(idleFile, String(n)), end: () => phone.close(), waiting: () => (existsSync(join(home, 'waiting')) ? readdirSync(join(home, 'waiting')) : []) }
 }
 const ASK = { tool_name: 'Bash', tool_input: { command: 'rm hush-hush' } }
 
@@ -49,7 +49,7 @@ test('away from the computer: the phone hears of it, and that it was answered', 
   assert.equal(w.heard[0].id, w.heard[1].id)
   assert.equal(w.heard[0].by, 'Bearer t')
   assert.equal(w.heard[0].costume.name, 'Hat')
-  assert.equal(w.heard[0].project, 'app'); assert.equal(w.heard[0].title, 'Fix it'); assert.match(w.heard[0].chat, /^[0-9a-f]{12}$/)
+  assert.equal(w.heard[0].project, 'app'); assert.equal(w.heard[0].title, 'Fix it'); assert.match(w.heard[0].chat, /^[0-9a-f]{12}$/); assert.equal(w.heard[0].open, 'session_01abcdefgh'); assert.ok(w.heard[0].pc)
   // Nothing of what it is about, nor where.
   assert.doesNotMatch(w.heard.map(one => one.text).join(), /hush|rm |Bash|secretproject|G:/i)
   assert.deepEqual(w.waiting(), [])
@@ -105,6 +105,13 @@ test('what a chat is called, by its file if it is not running', async () => {
   assert.equal(titleIn(rows), 'Mine'); assert.equal(titleIn(rows.slice(rows.indexOf('\n') + 1)), 'New'); assert.equal(titleIn(''), undefined)
   const w = await world(100); const file = join(w.home, 't.jsonl'); writeFileSync(file, 'x'.repeat(2_000_000) + '\n' + rows)
   await w.hook({ hook_event_name: 'UserPromptSubmit', session_id: 'other', transcript_path: file }); assert.equal(w.lives[0].title, 'Mine'); w.end()
+})
+test('the phone gets the costumes once, and again when they change', async () => {
+  const w = await world(100)
+  await w.hook({ hook_event_name: 'UserPromptSubmit' }); await w.hook({ hook_event_name: 'Stop' })
+  assert.equal(w.closets.length, 1); assert.deepEqual(Object.keys(w.closets[0].costumes).sort(), ['my/Red Coat', 'my/crown', 'my/hat']); assert.equal(w.closets[0].by, 'Bearer t')
+  writeFileSync(join(w.home, 'costumes', 'my', 'new.json'), '{"name":"New","hat":{"picture":["gg"]}}')
+  await w.hook({ hook_event_name: 'UserPromptSubmit' }); assert.equal(w.closets.length, 2); assert.ok(w.closets[1].costumes['my/new']); w.end()
 })
 test('a question is the same with its answers in it', () => {
   const ask = input => meaning({ hook_event_name: 'PreToolUse', session_id: 's', tool_name: 'AskUserQuestion', tool_input: input }).name

@@ -21,16 +21,17 @@ class PeekActivity : Activity() {
         view.onOver = ::finish
         view.onElsewhere = { LinkService.current?.seen(); finish() }
         view.onFlicked = { LinkService.current?.flicked(); finish() }
-        view.onTapped = { LinkService.current?.seen(); unlock() }
+        view.onTapped = { LinkService.current?.seen(); unlock { LinkService.openClaude(this, it.open) } }
+        view.onHeld = { unlock { startActivity(CostumeActivity.intent(this, it)) } }
         this.view = view
         setContentView(view)
     }
 
-    private fun unlock() {
+    private fun unlock(then: () -> Unit) {
         val km = getSystemService(KeyguardManager::class.java)
-        if (!km.isKeyguardLocked) { LinkService.openClaude(this); return finish() }
+        if (!km.isKeyguardLocked) { then(); return finish() }
         km.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
-            override fun onDismissSucceeded() { LinkService.openClaude(this@PeekActivity); finish() }
+            override fun onDismissSucceeded() { then(); finish() }
             override fun onDismissCancelled() = finish()
             override fun onDismissError() = finish()
         })

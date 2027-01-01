@@ -4,7 +4,7 @@
 
 Clawd lives on your phone's lock screen. When Claude Code needs you and you have left your computer, he peeks up from the bottom of the screen, looks around and knocks on the glass.
 
-> **Early version (0.4.0).** The visits work on a Galaxy Z Fold, the only phone they have been tried on so far. The stand is new and has only been tested on a computer.
+> **Early version (0.5.0).** The visits work on a Galaxy Z Fold, the only phone they have been tried on so far. The stand is new and has only been tested on a computer.
 
 ## What he does
 
@@ -15,7 +15,11 @@ Clawd lives on your phone's lock screen. When Claude Code needs you and you have
 
 He wears the costume of the chat he comes from and says its name, with the project above it. If several chats have something for you, a Clawd comes for each of them, all at once: first those that need you, then what was done in the last half hour, until you touch one of them or that chat goes on.
 
-Locked, he has the whole screen. While you use the phone he peeks into a corner instead, in one of three sizes. Tap him to open the Claude app, or flick him away.
+Locked, he has the whole screen. While you use the phone he peeks into a corner instead, in one of three sizes. Up to nine come at once.
+
+- **Tap him** to open his chat in the Claude app. That needs Remote Control on for the chat; without it the app just opens.
+- **Hold him** to dress him.
+- **Flick him away** if you are busy.
 
 ### A pest, but he takes a hint
 
@@ -34,13 +38,13 @@ He doesn't come at all while you are at your computer, and he stops when you are
 Half open a folding phone, or lean any phone against something, and press **Put him on the stand** (or hold his icon). He:
 
 - types while Claude works
-- waves with a "!" when Claude needs you, even if you are at your computer. Tap him to open the Claude app
+- waves with a "!" when Claude needs you, even if you are at your computer. Tap him to open his chat
 - is glad when it is done, and falls asleep when nothing happens for ten minutes
-- likes to be petted
+- likes to be stroked
 
 With more than one chat he shares the screen: he has one half, and on the other is a small Clawd for every chat, in its costume, that says how it is going. By himself he goes to the one that needs you, or else to one that is at work.
 
-- **Tap a small one** to have him follow that chat, with its costume and its boss. Tap it again to let him choose.
+- **Tap a small one** to have him follow that chat, with its costume and its boss. Tap it again to let him choose. Hold it to dress it.
 - **The eye** in the corner hides the small ones, and shows them again. If a hidden one needs you, there is a red "!" on it.
 
 ### Boss fight
@@ -67,6 +71,8 @@ The screen stays on while something goes on, or on a charger. Asleep he is dim, 
 3. Press **Pair a computer** in the app and type what it shows, such as `/claudod:pair 100.x.y.z 123456`.
 4. `/claudod:test` sends him over.
 
+You can pair more than one computer: do the same on each. He then says which one a chat is on, and each can be forgotten by itself.
+
 ## Costumes
 
 He wears what your Clawd wears: costumes in the format of [CAK3D_Claude](https://github.com/real-CAK3D/CAK3D_Claude), from `~/.claude/cak3d-clawd/costumes`. Pick one for a single chat, from within it, or for a project, by a part of its folder's path:
@@ -80,6 +86,10 @@ With `off` instead of a costume it is undone.
 
 If you have CAK3D_Claude, you needn't do any of that: what you pick in its wardrobe under **Costumes by folder and session** counts on the phone too. Only costumes from files can come along, not the ones that are built in. What counts first: the chat's own from here, the wardrobe's for the chat, the wardrobe's for the folder, the project's from here, and then what he wears everywhere.
 
+### On the phone
+
+Hold a Clawd to dress him for his chat or for the whole project, in a costume from your computers or in a hat, clothes and an extra of different ones. That counts on the phone only, and there it comes before all of the above.
+
 ## Names
 
 A chat goes by the name it has in Claude Code, so rename it there if you like. A project goes by its folder, or by what you call it:
@@ -92,9 +102,9 @@ With `off` instead of a name it goes by its folder again. Anyone who sees your l
 
 ## Privacy
 
-- The computer sends the phone what kind of thing happened, scrambled ids, the costume, the names of the project and the chat, and how many tests fail. While he isn't on the stand, it only says that Claude began, needs you or is done. Never what you or Claude wrote, except that Claude Code may name a chat after its first words, and not the folder's path.
+- The computer sends the phone what kind of thing happened, scrambled ids, the costume, the names of the project and the chat, and how many tests fail. Also what the computer is called, your costume files, and the id by which the Claude app finds the chat, which is of no use without your account. While he isn't on the stand, it only says that Claude began, needs you or is done. Never what you or Claude wrote, except that Claude Code may name a chat after its first words, and not the folder's path.
 - It goes straight from one to the other over your own Tailscale network. There is no server and no tracking.
-- The phone listens on its Tailscale address only, and only to the computer you paired.
+- The phone listens on its Tailscale address only, and only to the computers you paired.
 - On the computer, the plugin looks at how long ago the mouse or keyboard was touched, not at what was pressed. When Claude runs tests, it looks for the number that failed, and keeps only that. It looks up the chat's name in Claude Code's own files, and takes nothing else from there. It keeps scrambled ids of what is waiting in `~/.claudod`, the phone's address and key, what he wears where, and what you call your projects. If you have CAK3D_Claude, it looks up in there what you picked for him to wear.
 - He never unlocks the phone and can't answer for you.
 

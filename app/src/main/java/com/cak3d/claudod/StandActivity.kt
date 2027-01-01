@@ -20,7 +20,10 @@ class StandActivity : Activity(), SensorEventListener {
         view = StandView(this)
         view.isAlone = prefs.isAlone
         view.onAlone = { prefs.isAlone = it }
-        view.onHim = { if (view.mood == Mood.ASK) LinkService.openClaude(this) }
+        view.onHim = { if (it?.guest != null || view.mood == Mood.ASK) LinkService.openClaude(this, it?.guest?.open) }
+        view.onHeld = { it.guest?.let { g -> startActivity(CostumeActivity.intent(this, g)) } }
+        val closet = Closet(this)
+        view.dress = { it.guest?.let(closet::worn) ?: it.costume }
         setContentView(view)
         window.insetsController?.apply { systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE; hide(WindowInsets.Type.systemBars()) }
     }

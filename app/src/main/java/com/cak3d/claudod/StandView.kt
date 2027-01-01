@@ -2,6 +2,8 @@ package com.cak3d.claudod
 
 import android.content.Context
 import android.graphics.*
+import android.view.GestureDetector
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
@@ -26,7 +28,11 @@ class StandView(c: Context, private val clock: () -> Long = System::currentTimeM
     private val spare = Crowd()
     val crowd get() = LinkService.current?.crowd ?: spare
     var mood = Mood.IDLE; private set
-    var onHim: () -> Unit = {}
+    /** He was tapped, with the chat he is there for, and a chat was held. */
+    var onHim: (Chat?) -> Unit = {}
+    var onHeld: (Chat) -> Unit = {}
+    /** What he wears for a chat. */
+    var dress: (Chat) -> String? = { it.costume }
     var onAlone: (Boolean) -> Unit = {}
     /** Whether the small ones are hidden, and whether the phone is half open. */
     var isAlone = false; set(v) { field = v; invalidate() }
@@ -77,23 +83,22 @@ class StandView(c: Context, private val clock: () -> Long = System::currentTimeM
         }
     }
 
-    @Suppress("ClickableViewAccessibility")
-    override fun onTouchEvent(e: MotionEvent): Boolean {
-        if (e.actionMasked == MotionEvent.ACTION_DOWN) return true
-        if (e.actionMasked != MotionEvent.ACTION_UP) return super.onTouchEvent(e)
-        val now = clock(); val all = crowd.all(now)
-        val (room, shelf) = rooms(width, height, hasShelf(all), isBent)
-        crowd.touch(now)
-        val seat = shelf?.let { seats(all.size, it).indexOfFirst { r -> r.contains(e.x, e.y) } } ?: -1
-        when {
-            all.size > 1 && eye().contains(e.x, e.y) -> { isAlone = !isAlone; onAlone(isAlone) }
-            seat >= 0 -> crowd.pick(all[seat].id)
-            e.x < room.right && e.y < room.bottom -> { petted = now; onHim() }
+    private val hands = GestureDetector(c, object : GestureDetector.SimpleOnGestureListener() {
+        override fun onDown(e: MotionEvent): Boolean { crowd.touch(clock()); return true }
+        override fun onSingleTapUp(e: MotionEvent): Boolean {
+            val all = crowd.all(clock())
+            if (all.size > 1 && eye().contains(e.x, e.y)) { isAlone = !isAlone; onAlone(isAlone) } else small(e, all)?.let { crowd.pick(it.id) } ?: if (isHim(e, all)) onHim(crowd.focus(clock())) else Unit
+            changed(); return true
         }
-        (context as? StandActivity)?.look()
-        invalidate()
-        return true
-    }
+        override fun onLongPress(e: MotionEvent) { val all = crowd.all(clock()); (small(e, all) ?: if (isHim(e, all)) crowd.focus(clock()) else null)?.let { performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); onHeld(it) } }
+        /** Stroked. */
+        override fun onScroll(a: MotionEvent?, b: MotionEvent, dx: Float, dy: Float): Boolean { if (isHim(b, crowd.all(clock()))) { petted = clock(); changed() }; return true }
+    })
+    private fun changed() { (context as? StandActivity)?.look(); invalidate() }
+    private fun small(e: MotionEvent, all: List<Chat>): Chat? = rooms(width, height, hasShelf(all), isBent).second?.let { shelf -> seats(all.size, shelf).indexOfFirst { it.contains(e.x, e.y) }.let(all::getOrNull) }
+    private fun isHim(e: MotionEvent, all: List<Chat>) = rooms(width, height, hasShelf(all), isBent).first.let { e.x < it.right && e.y < it.bottom }
+    @Suppress("ClickableViewAccessibility")
+    override fun onTouchEvent(e: MotionEvent) = hands.onTouchEvent(e)
 
     /** As much of it as fits. */
     private fun short(s: String, wide: Float): String { val n = text.breakText(s, true, wide, null); return if (n >= s.length) s else s.take(max(0, n - 1)).trimEnd() + "…" }
@@ -113,7 +118,7 @@ class StandView(c: Context, private val clock: () -> Long = System::currentTimeM
             val u = max(1f, floor(min(inner.width() / 40f, (inner.height() - text.textSize * 3.5f) / 33f)))
             // In the middle of his seat, if that is higher than he needs.
             val floor = inner.bottom - max(0f, inner.height() - 33 * u - text.textSize * 3.5f) / 2
-            small.costume = wearing(c.costume); small.u = u
+            small.costume = wearing(dress(c)); small.u = u
             val beat = t + i * 0.37f
             val jump = if (mood == Mood.ASK) 2 * hop((beat % 1.2f) / 0.35f) else if (mood == Mood.DONE) 2 * hop(beat * 2 % 1f) else 0f
             small.left = round(inner.centerX() - 12 * u); small.top = round(floor - text.textSize * (if (c.name == null) 1.9f else 3.2f) - (20 + jump) * u)
@@ -129,7 +134,7 @@ class StandView(c: Context, private val clock: () -> Long = System::currentTimeM
             }, inner.centerX(), floor - text.textSize * 0.6f, text)
         }
         text.textSize = min(13 * d, shelf.wide / 30f); text.alpha = 120
-        g.drawText(if (crowd.picked == null) "Tap one to follow it" else "Tap it again to let him choose", shelf.left + shelf.wide / 2f, shelf.bottom - max(safe.bottom.toFloat(), 6 * d) - 22 * d, text)
+        g.drawText(if (crowd.picked == null) "Tap one to follow it, hold it to dress it" else "Tap it again to let him choose", shelf.left + shelf.wide / 2f, shelf.bottom - max(safe.bottom.toFloat(), 6 * d) - 22 * d, text)
     }
     /** A red spot with a "!". */
     private fun mark(g: Canvas, x: Float, y: Float, r: Float) {
@@ -153,7 +158,7 @@ class StandView(c: Context, private val clock: () -> Long = System::currentTimeM
     override fun onDraw(g: Canvas) {
         val now = clock(); val t = (now % 3_600_000) / 1000f
         val all = crowd.all(now); val focus = crowd.focus(now)
-        him.costume = wearing(if (focus != null) focus.costume else visitorCostume)
+        him.costume = wearing(if (focus != null) dress(focus) else visitorCostume)
         mood = moodNow()
         val (a, shelf) = rooms(width, height, hasShelf(all), isBent)
         g.save(); g.clipRect(a.left, a.top, a.right, a.bottom)

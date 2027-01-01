@@ -26,7 +26,7 @@ class GuestTest {
         p.finish(done("c"), 0); p.seen(); assertTrue(p.guests(emptyList(), 1).isEmpty())
     }
     @Test fun `packed and unpacked they are the same`() {
-        val all = listOf(Guest("a", Scene.FAIL, "{}", "Pro \"ject\"", "Chat\u00e9"), Guest("b", Scene.NEED))
+        val all = listOf(Guest("a", Scene.FAIL, "{}", "Pro \"ject\"", "Chat\u00e9", "session_1", "Desk"), Guest("b", Scene.NEED))
         assertEquals(all, Guest.unpack(Guest.pack(all))); assertTrue(Guest.unpack("nonsense").isEmpty()); assertTrue(Guest.unpack(null).isEmpty())
     }
     @Test fun `what it says`() {
@@ -37,9 +37,10 @@ class GuestTest {
     }
     @Test fun `names come through the link, and a computer without them still gets through`() {
         val heard = mutableListOf<Said>()
-        fun post(body: String) = Link(Pairing { 0 }, { "secret" }, {}) { heard += it }.answer("POST /say HTTP/1.1\r\nContent-Type: application/json\r\nAuthorization: Bearer secret\r\nContent-Length: ${body.toByteArray().size}\r\n\r\n$body".byteInputStream()).first.take(3)
-        assertEquals("200", post("""{"kind":"need","id":"ab","chat":"cd","project":"Shop","title":"Fix it"}""")); assertEquals("200", post("""{"kind":"need","id":"ab","title":5}"""))
+        fun post(body: String) = Link(Pairing { 0 }, { a -> Computer("c", null, "secret").takeIf { same("Bearer secret", a) } }, { "t" }) { heard += it }.answer("POST /say HTTP/1.1\r\nContent-Type: application/json\r\nAuthorization: Bearer secret\r\nContent-Length: ${body.toByteArray().size}\r\n\r\n$body".byteInputStream()).first.take(3)
+        assertEquals("200", post("""{"kind":"need","id":"ab","chat":"cd","project":"Shop","title":"Fix it","open":"session_01abcdefgh","pc":"Desk"}""")); assertEquals("200", post("""{"kind":"need","id":"ab","title":5,"open":"https://elsewhere"}"""))
         assertEquals(listOf("cd", "Shop", "Fix it"), heard[0].let { listOf(it.chat, it.project, it.title) }); assertEquals("ab", heard[1].chat); assertNull(heard[1].title)
+        assertEquals("session_01abcdefgh", heard[0].open); assertEquals("Desk", heard[0].from!!.name); assertNull(heard[1].open)
     }
     @Test fun `the lock screen shows all of them, and others join`() {
         val i = android.content.Intent().putExtra("guests", Guest.pack(listOf(ask("a"), done("b"))))
@@ -49,7 +50,7 @@ class GuestTest {
         peek.finish()
     }
     @Test fun `the notification says who waits and who is done, until it is over`() {
-        val app = RuntimeEnvironment.getApplication(); Prefs(app).apply { isOn = true; token = "t" }
+        val app = RuntimeEnvironment.getApplication(); Prefs(app).apply { isOn = true }
         val service = Robolectric.buildService(LinkService::class.java).create(); val him = service.get()
         fun title() = org.robolectric.Shadows.shadowOf(app.getSystemService(android.app.NotificationManager::class.java)).getNotification(2)?.extras?.getString("android.title")
         him.hear(Said("need", "1", null, null, "a", "Shop", "Fix it")); assertEquals("Fix it needs you", title()); assertTrue(him.isNeeded)

@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { homedir, hostname } from 'node:os'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -189,15 +189,20 @@ function tail(file, most = 1_000_000) {
     return part.toString('utf8', 0, readSync(open, part, 0, part.length, size - part.length))
   } catch { return '' } finally { if (open !== undefined) closeSync(open) }
 }
-/** What the chat is called in Claude Code. Neither place is documented, so without them he does without. */
-function titleOf(session, transcript) {
+/** What Claude Code notes about a chat while it runs. That isn't documented, so without it he does without. */
+function running(session) {
   const folder = join(CLAUDE, 'sessions')
-  const running = session === undefined || !existsSync(folder) ? [] : readdirSync(folder).filter(name => name.endsWith('.json')).map(name => read(join(folder, name))).filter(one => one?.sessionId === session && typeof one.name === 'string')
-  return line(running.sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0))[0]?.name ?? (transcript === undefined ? undefined : titleIn(tail(transcript))), 60)
+  const all = session === undefined || !existsSync(folder) ? [] : readdirSync(folder).filter(name => name.endsWith('.json')).map(name => read(join(folder, name))).filter(one => one?.sessionId === session)
+  return all.sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0))[0] ?? {}
 }
+/** What the chat is called in Claude Code. */
+const titleOf = (session, transcript) => line(running(session).name ?? (transcript === undefined ? undefined : titleIn(tail(transcript))), 60)
+/** Where the Claude app finds the chat, if Remote Control is on for it. Without your account that is of no use to anyone. */
+const remoteOf = session => { const id = running(session).bridgeSessionId; return typeof id === 'string' && /^session_\w{8,80}$/.test(id) ? id : undefined }
 /** Which chat this is, for the phone. */
 const who = ({ session, folder, transcript }) => ({
   chat: short(session ?? '').slice(0, 12), costume: worn(session, folder), project: projectOf(folder, config().names), title: titleOf(session, transcript),
+  open: remoteOf(session), pc: line(hostname(), 40), closet: closetMark(),
 })
 
 // ---- The phone ----
@@ -209,6 +214,20 @@ async function post(address, path, body, token, patience = 6000) {
   })
   return { status: answer.status, body: await answer.json().catch(() => ({})) }
 }
+/** All costumes, for the phone to pick from, and a mark that changes when they do. */
+const filesOf = () => allCostumes().map(name => [name, join(COSTUMES, `${name}.json`)])
+const closetMark = () => { const all = filesOf().map(([name, file]) => { const { size, mtimeMs } = statSync(file); return `${name} ${size} ${mtimeMs}` }); return all.length === 0 ? undefined : short(all.join('\n')) }
+async function sendCloset(phone, token) {
+  const costumes = {}; let size = 0
+  for (const [name, file] of filesOf()) {
+    const { hat, clothes, accessory, colors, name: called } = read(file) ?? {}
+    const one = { name: called, colors, hat, clothes, accessory }; const long = JSON.stringify(one).length
+    // Larger ones the phone doesn't take.
+    if (long > 16_000 || size + long > 350_000) continue
+    size += long; costumes[name] = one
+  }
+  try { await post(phone, '/closet', { mark: closetMark(), costumes }, token) } catch { /* Next time. */ }
+}
 /** Tells the phone, and tries again if it is asleep or out of reach. */
 async function say(kind, id, where, tries = 4) {
   const { phone, token } = config()
@@ -216,7 +235,7 @@ async function say(kind, id, where, tries = 4) {
   const body = { kind, id: short(id), ...who(where) }
   for (let i = 0; i < tries; i++) {
     if (i > 0) await sleep(4000 * i)
-    try { const { status } = await post(phone, '/say', body, token); return status === 200 ? 'ok' : status === 401 ? 'refused' : `answered ${status}` } catch { /* Out of reach just now. */ }
+    try { const { status, body: its } = await post(phone, '/say', body, token); if (its.closet === false) await sendCloset(phone, token); return status === 200 ? 'ok' : status === 401 ? 'refused' : `answered ${status}` } catch { /* Out of reach just now. */ }
   }
   return 'out of reach'
 }
@@ -236,7 +255,12 @@ async function live(e, is, patience = 3000) {
   save(stand.isOn)
   const boss = read(fileOf(`${sessionOf(e)}-boss`))
   const body = { kind: 'live', id: sessionOf(e), is, ...who(whereOf(e)), ...(boss && { left: boss.left, most: boss.most }) }
-  try { save((await post(phone, '/say', body, token, patience)).body.stand === true) } catch { save(false) }
+  try {
+    const its = (await post(phone, '/say', body, token, patience)).body
+    save(its.stand === true)
+    // The end of a chat is waited for, so not then.
+    if (its.closet === false && is !== 'gone' && is !== 'rest') await sendCloset(phone, token)
+  } catch { save(false) }
 }
 
 // ---- Whether you are there ----
@@ -330,7 +354,7 @@ async function pair(address = '', code = '') {
   if (!/^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}$/.test(address) && process.env.CLAUDOD_PORT === undefined) return 'That is not a Tailscale address. The app shows it: it begins with 100.'
   if (!/^\d{6}$/.test(code)) return 'The code has six digits. The app shows it after “Pair a computer”.'
   try {
-    const { status, body } = await post(address, '/pair', { code })
+    const { status, body } = await post(address, '/pair', { code, pc: line(hostname(), 40) })
     if (status !== 200 || typeof body.token !== 'string') return 'The phone did not take that code. Press “Pair a computer” again for a new one.'
     save({ costumes: {}, ...config(), phone: address, token: body.token })
     return 'Paired. Clawd will come by when Claude needs you.'
