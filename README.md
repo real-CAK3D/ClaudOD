@@ -66,7 +66,7 @@ The screen stays on while something goes on, or on a charger. Asleep he is dim, 
 1. Build the app (below), install it, and follow its three steps.
 2. In Claude Code on the computer:
    ```
-   /plugin install clawdod --marketplace real-CAK3D/ClaudOD
+   /plugin install clawdod --marketplace real-CAK3D/ClawdOD
    ```
 3. Press **Pair a computer** in the app and type what it shows, such as `/clawdod:pair 100.x.y.z 123456`.
 4. `/clawdod:test` sends him over.

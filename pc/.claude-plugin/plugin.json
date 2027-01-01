@@ -3,6 +3,6 @@
   "version": "0.7.0",
   "description": "Clawd pops up on your phone when Claude needs you, and keeps away when you are busy",
   "author": { "name": "CAK3D" },
-  "repository": "https://github.com/real-CAK3D/ClaudOD",
+  "repository": "https://github.com/real-CAK3D/ClawdOD",
   "license": "MIT"
 }

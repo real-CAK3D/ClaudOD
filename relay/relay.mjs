@@ -84,7 +84,7 @@ export class Box extends DurableObject {
 const PAGE = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex"><title>ClawdOD</title>
 <style>body{background:#1f1e1d;color:#f4f1ea;font:18px/1.5 system-ui;margin:0;padding:12vh 24px;text-align:center}a{display:block;max-width:320px;margin:16px auto;padding:16px;border-radius:12px;background:#d97757;color:#1f1e1d;text-decoration:none;font-weight:600}a.b{background:#3a3835;color:#f4f1ea}p{max-width:420px;margin:16px auto}</style>
 <h1>A friend invites you</h1><p>to see each other’s Clawds in ClawdOD, on an Android phone.</p>
-<a id="open" href="#">Open in ClawdOD</a><a class="b" href="https://github.com/real-CAK3D/ClaudOD">I don’t have it yet</a>
+<a id="open" href="#">Open in ClawdOD</a><a class="b" href="https://github.com/real-CAK3D/ClawdOD">I don’t have it yet</a>
 <p id="bad" hidden>This link is not complete. Ask for a new one.</p>
 <script>const it=location.hash.slice(1);if(/^[\\w-]{40,2000}$/.test(it))document.getElementById('open').href='clawdod://friend#'+it;else{document.getElementById('open').hidden=true;document.getElementById('bad').hidden=false}</script></html>`
 
