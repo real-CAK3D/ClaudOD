@@ -36,16 +36,18 @@ data class Guest(val chat: String, val scene: Scene, val costume: String? = null
 
 /** Who comes along on a visit: everyone who needs an answer, and who was done lately and wasn't seen yet. No clock and no Android in here. */
 class Party {
-    private val finished = LinkedHashMap<String, Pair<Guest, Long>>()
+    private class Done(val guest: Guest, val at: Long, var isSeen: Boolean = false)
+    private val finished = LinkedHashMap<String, Done>()
 
-    fun finish(g: Guest, now: Long) { finished.remove(g.chat); finished[g.chat] = g to now }
-    /** That chat goes on, or is over. */
+    fun finish(g: Guest, now: Long) { finished.remove(g.chat); finished[g.chat] = Done(g, now) }
+    /** That chat goes on, or is over, or somebody had a look at it. */
     fun forget(chat: String) { finished.remove(chat) }
-    fun seen() = finished.clear()
+    /** They don't come along any more. Their notifications stay. */
+    fun seen() = finished.values.forEach { it.isSeen = true }
     /** Those who ask come first, and a chat comes once. */
-    fun guests(asks: List<Guest>, now: Long): List<Guest> {
-        finished.values.removeAll { now - it.second > KEEPS }
-        return (asks.asReversed() + finished.values.map { it.first }.asReversed()).distinctBy { it.chat }.take(MOST)
-    }
-    companion object { const val KEEPS = 30 * 60_000L; const val MOST = 12 }
+    fun guests(asks: List<Guest>, now: Long): List<Guest> = first(asks) { !it.isSeen && now - it.at <= KEEPS }.take(MOST)
+    /** Everyone with news that nobody has looked at yet, however long you were away. */
+    fun news(asks: List<Guest>, now: Long): List<Guest> { finished.values.removeAll { now - it.at > STAYS }; return first(asks) { true }.take(MOST) }
+    private fun first(asks: List<Guest>, which: (Done) -> Boolean) = (asks.asReversed() + finished.values.filter(which).map { it.guest }.asReversed()).distinctBy { it.chat }
+    companion object { const val KEEPS = 30 * 60_000L; const val STAYS = 12 * 3600_000L; const val MOST = 12 }
 }

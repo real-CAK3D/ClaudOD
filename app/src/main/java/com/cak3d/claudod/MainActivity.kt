@@ -57,6 +57,9 @@ class MainActivity : Activity() {
         @SuppressLint("BatteryLife")
         step("Run in the background", "So he hears your computer while the phone sleeps.", mayWake) { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) }
 
+        if (Build.VERSION.SDK_INT >= 36 && prefs.isOn && !getSystemService(android.app.NotificationManager::class.java).canPostPromotedNotifications())
+            step("Beside the clock", "If you like: a small sign there while Claude works or waits.", false) { try { startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)) } catch (_: android.content.ActivityNotFoundException) { Toast.makeText(this, "This phone has no such setting", Toast.LENGTH_LONG).show() } }
+
         section("2. Listen")
         toggle("Clawd is on", prefs.isOn) { prefs.isOn = it; LinkService.sync(this); handler.postDelayed(::fill, 900) }
         val address = LinkService.current?.address
@@ -83,6 +86,7 @@ class MainActivity : Activity() {
         section("How he is")
         toggle("Be a pest", prefs.isPest, "Knocks four times in under three minutes. If you don’t answer you’re busy, so then he waits 10, 30 and 60 minutes. Off: he knocks once before he waits.") { prefs.isPest = it }
         toggle("Show when Claude is done", prefs.showsDone, "After work that took a minute or more.") { prefs.showsDone = it }
+        toggle("Notifications pop up", prefs.pops, "One for each chat, and a tap opens that chat. Off: they are only in the list.") { prefs.pops = it }
         toggle("Vibrate", prefs.buzzes) { prefs.buzzes = it }
         toggle("Words on the lock screen", prefs.showsWords, "The names of the project and the chat, and whether it needs you or is done. Anyone who sees the phone can read them. Off: only his costume tells.") { prefs.showsWords = it }
 

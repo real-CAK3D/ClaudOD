@@ -1,9 +1,9 @@
 // Tells ClawdOD on your phone when Claude needs you. No dependencies. It sends the kind of thing that happened, a scrambled id, the
 // costume, the names of the project and the chat, and how many tests fail, and nothing else: not what Claude or you wrote, not the folder.
 import { createHash } from 'node:crypto'
-import { spawn } from 'node:child_process'
-import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { homedir, hostname } from 'node:os'
+import { execFile, spawn } from 'node:child_process'
+import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { homedir, hostname, networkInterfaces } from 'node:os'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -207,7 +207,11 @@ const who = ({ session, folder, transcript }) => ({
 
 // ---- The phone ----
 
+/** An address in a tailnet. */
+const isTailnet = address => /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}$/.test(address)
 async function post(address, path, body, token, patience = 6000) {
+  // With Tailscale off this would go to whatever network the computer is in, readable and with the key in it.
+  if (process.env.CLAUDOD_PORT === undefined && !Object.values(networkInterfaces()).flat().some(one => isTailnet(one.address))) throw new Error('Tailscale is off')
   const answer = await fetch(`http://${address}:${number('CLAUDOD_PORT', PORT)}${path}`, {
     method: 'POST', redirect: 'error', signal: AbortSignal.timeout(patience), body: JSON.stringify(body),
     headers: { 'Content-Type': 'application/json', ...(token && { Authorization: `Bearer ${token}` }) },
@@ -228,11 +232,13 @@ async function sendCloset(phone, token) {
   }
   try { await post(phone, '/closet', { mark: closetMark(), costumes }, token) } catch { /* Next time. */ }
 }
+/** The phone takes only so much at once. Then he rather comes without his costume than not at all. */
+const fit = body => (Buffer.byteLength(JSON.stringify(body)) > 19_000 ? { ...body, costume: undefined } : body)
 /** Tells the phone, and tries again if it is asleep or out of reach. */
 async function say(kind, id, where, tries = 4) {
   const { phone, token } = config()
   if (!phone || !token) return 'not paired'
-  const body = { kind, id: short(id), ...who(where) }
+  const body = fit({ kind, id: short(id), ...who(where) })
   for (let i = 0; i < tries; i++) {
     if (i > 0) await sleep(4000 * i)
     try { const { status, body: its } = await post(phone, '/say', body, token); if (its.closet === false) await sendCloset(phone, token); return status === 200 ? 'ok' : status === 401 ? 'refused' : `answered ${status}` } catch { /* Out of reach just now. */ }
@@ -254,7 +260,7 @@ async function live(e, is, patience = 3000) {
   // Written before it is asked, or many steps at once would all ask.
   save(stand.isOn)
   const boss = read(fileOf(`${sessionOf(e)}-boss`))
-  const body = { kind: 'live', id: sessionOf(e), is, ...who(whereOf(e)), ...(boss && { left: boss.left, most: boss.most }) }
+  const body = fit({ kind: 'live', id: sessionOf(e), is, ...who(whereOf(e)), ...(boss && { left: boss.left, most: boss.most }) })
   try {
     const its = (await post(phone, '/say', body, token, patience)).body
     save(its.stand === true)
@@ -265,11 +271,20 @@ async function live(e, is, patience = 3000) {
 
 // ---- Whether you are there ----
 
-const IDLE = `Add-Type 'using System;using System.Runtime.InteropServices;public class I{[StructLayout(LayoutKind.Sequential)]struct L{public uint s;public uint t;}[DllImport("user32.dll")]static extern bool GetLastInputInfo(ref L l);public static uint S(){L l=new L();l.s=8;GetLastInputInfo(ref l);return unchecked((uint)Environment.TickCount-l.t)/1000;}}';while($true){[Console]::Out.WriteLine([I]::S());Start-Sleep 2}`
+const IDLE = `Add-Type 'using System;using System.Runtime.InteropServices;public class I{[StructLayout(LayoutKind.Sequential)]struct L{public uint s;public uint t;}[DllImport("user32.dll")]static extern bool GetLastInputInfo(ref L l);public static uint S(){L l=new L();l.s=8;GetLastInputInfo(ref l);return unchecked((uint)Environment.TickCount-l.t)/1000;}}';while($true){try{[Console]::Out.WriteLine([I]::S())}catch{exit};Start-Sleep 2}`
+/** What `ioreg` on a Mac says about it, in seconds. */
+export const macIdle = text => { const m = /"HIDIdleTime"\s*=\s*(\d+)/.exec(text); return m === null ? undefined : Math.floor(Number(m[1]) / 1e9) }
+/** What GNOME or xprintidle say about it, in seconds. Both count in thousandths. */
+export const linuxIdle = text => { const m = /^\s*(?:\(uint64 )?(\d+)/.exec(text); return m === null ? undefined : Math.floor(Number(m[1]) / 1000) }
+const output = (program, args) => new Promise(done => execFile(program, args, { timeout: 3000, maxBuffer: 4_000_000 }, (oops, out) => done(oops ? '' : out)))
+const ASKS = {
+  darwin: async () => macIdle(await output('/usr/sbin/ioreg', ['-r', '-c', 'IOHIDSystem', '-d', '1'])),
+  linux: async () => linuxIdle(await output('gdbus', ['call', '--session', '--dest', 'org.gnome.Mutter.IdleMonitor', '--object-path', '/org/gnome/Mutter/IdleMonitor/Core', '--method', 'org.gnome.Mutter.IdleMonitor.GetIdletime'])) ?? linuxIdle(await output('xprintidle', [])),
+}
 /** How many seconds ago the mouse or keyboard was last touched, or undefined where that can't be known. Only that number is looked at. */
 function watchYou() {
   if (process.env.CLAUDOD_IDLE !== undefined) return { idle: async () => Number(readFileSync(process.env.CLAUDOD_IDLE, 'utf8')), stop() {} }
-  if (process.platform !== 'win32') return { idle: async () => undefined, stop() {} }
+  if (process.platform !== 'win32') return { idle: ASKS[process.platform] ?? (async () => undefined), stop() {} }
   let last, first
   const heard = new Promise(done => (first = done))
   const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', IDLE], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
@@ -292,21 +307,27 @@ const dropAll = (e, whose) => { for (const name of existsSync(WAITING) ? readdir
  */
 async function wait(name, where) {
   mkdirSync(WAITING, { recursive: true })
-  if (existsSync(fileOf(name))) return
+  // Somebody waits for that already, unless they stopped touching it: then they were ended from outside.
+  try { if (Date.now() - statSync(fileOf(name)).mtimeMs < number('CLAUDOD_STALE', 120_000)) return } catch { /* Nobody does. */ }
   writeFileSync(fileOf(name), '')
   const pace = number('CLAUDOD_PACE', 2000)
   const [began, you] = [Date.now(), watchYou()]
   const isWaiting = () => existsSync(fileOf(name)) && Date.now() - began < HOURS
   try {
-    let isTold = false
+    let [isTold, isTried, next, hasAsked] = [false, false, 0, false]
     while (isWaiting()) {
+      try { utimesSync(fileOf(name), new Date(), new Date()) } catch { break }
+      // Claude Code may note that it waits for you, and then that it goes on: so it was allowed, and only takes its time.
+      const { status } = running(where.session)
+      if (status === 'waiting') hasAsked = true; else if (hasAsked && status === 'busy') break
       const idle = await you.idle()
       const isAway = idle === undefined ? Date.now() - began > 20_000 : idle >= AWAY
-      if (!isTold && isAway && isWaiting()) isTold = (await say('need', name, where)) === 'ok'
+      // Again now and then, in case the app was closed meanwhile. It knows one that it has.
+      if (isAway && Date.now() >= next && isWaiting()) { isTried = true; isTold = (await say('need', name, where)) === 'ok' || isTold; next = Date.now() + pace * (isTold ? 150 : 10) }
       else if (isTold && idle !== undefined && idle < BACK) break
       await sleep(isTold || isAway ? pace : Math.min(pace, 2000))
     }
-    if (isTold) await say('clear', name, where)
+    if (isTried) await say('clear', name, where)
   } finally { you.stop(); drop(name) }
 }
 
@@ -351,7 +372,7 @@ async function hook(e) {
 // ---- By hand ----
 
 async function pair(address = '', code = '') {
-  if (!/^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}$/.test(address) && process.env.CLAUDOD_PORT === undefined) return 'That is not a Tailscale address. The app shows it: it begins with 100.'
+  if (!isTailnet(address) && process.env.CLAUDOD_PORT === undefined) return 'That is not a Tailscale address. The app shows it: it begins with 100.'
   if (!/^\d{6}$/.test(code)) return 'The code has six digits. The app shows it after “Pair a computer”.'
   try {
     const { status, body } = await post(address, '/pair', { code, pc: line(hostname(), 40) })
@@ -407,7 +428,9 @@ async function test() {
   return how === 'ok' ? 'Clawd is on his way to your phone.' : how === 'not paired' ? 'Not paired yet: press “Pair a computer” in the app.' : how === 'refused' ? 'The phone doesn’t know this computer any more. Pair them again.' : `The phone is ${how}.`
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+/** Also by way of a link, as some keep their settings elsewhere. */
+const isMain = () => { try { return import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href } catch { return false } }
+if (isMain()) {
   const [, , verb, ...rest] = process.argv
   if (verb === 'hook') {
     // Whatever goes wrong here is never Claude's problem.

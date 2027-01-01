@@ -30,6 +30,14 @@ class Pester(var isPest: Boolean = true) {
         due = now
     }
 
+    fun has(id: String) = id in asks
+    /** That chat goes on or is over, so whatever it asked is settled, also if nobody said so. */
+    fun settled(chat: String): Boolean {
+        if (!asks.values.removeAll { it.guest?.chat == chat }) return false
+        if (asks.isEmpty()) reset()
+        return true
+    }
+
     /** He has just been there. */
     fun came(now: Long) {
         due = gaps.getOrNull(visits)?.let { now + it }

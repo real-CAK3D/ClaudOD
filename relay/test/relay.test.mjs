@@ -69,6 +69,11 @@ test('not too much, and not too large', async () => {
   const all = []; for (let i = 0; i < 125; i++) all.push((await call(`/to/${box}`, friend, `${i}`)).status)
   assert.ok(all.includes(429)); assert.ok(all.slice(0, 60).every(one => one === 200))
 })
+test('one who sends a lot doesn\'t push out the others', async () => {
+  const { key, box } = await phone(); const [loud, calm] = [fresh(), fresh()]; for (const one of [loud, calm]) await call('/allow', key, { key: hash(one) })
+  await call(`/to/${box}`, calm, 'calm'); for (let i = 0; i < 45; i++) await call(`/to/${box}`, loud, `${i}`)
+  const all = (await (await listen(key)).until(31)).map(m => m.body); assert.equal(all.length, 31); assert.equal(all[0], 'calm'); assert.equal(all.at(-1), '44')
+})
 test('an invitation has a page, and that sends nothing on', async () => {
   const r = await fetch(`${AT}/i`); const page = await r.text()
   assert.match(page, /clawdod:\/\/friend#/); assert.match(r.headers.get('content-security-policy'), /default-src 'none'/); assert.equal((await fetch(`${AT}/x`)).status, 401)

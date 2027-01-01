@@ -15,6 +15,7 @@ class FriendsActivity : Activity() {
     private lateinit var list: LinearLayout
     private lateinit var scroll: ScrollView
     private var invited: Invitation? = null
+    private var link: String? = null
     private var isBusy = false
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
     private val service get() = LinkService.current
@@ -28,11 +29,13 @@ class FriendsActivity : Activity() {
         }
         setContentView(scroll)
         window.insetsController?.setSystemBarsAppearance(0, WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS)
-        open(intent)
+        // Opened anew, such as by folding, it goes on with what was asked, and not with what was answered.
+        if (b == null) open(intent) else b.getString("link")?.let(::read)
     }
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); open(i) }
+    override fun onSaveInstanceState(b: Bundle) { super.onSaveInstanceState(b); if (invited != null) b.putString("link", link) }
     private fun open(i: Intent) { i.data?.fragment?.let(::read) }
-    private fun read(link: String) { invited = reader(this).read(link); if (invited == null) say("That is no invitation, or not all of it") }
+    private fun read(link: String) { this.link = link; invited = reader(this).read(link); if (invited == null) say("That is no invitation, or not all of it") }
     override fun onResume() {
         super.onResume(); if (Prefs(this).isOn) LinkService.sync(this)
         LinkService.onFriends = ::fill; fill(); scroll.postDelayed({ service?.mail?.run(Friends::greet) { runOnUiThread(::fill) } }, 600)
@@ -89,7 +92,7 @@ class FriendsActivity : Activity() {
             }
         }
         button("Paste an invitation") { val s = getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(this)?.toString(); if (s == null) say("Nothing was copied") else read(s.trim().split(Regex("\\s+")).last()); fill() }
-        if (all.any { it.sees.isNotEmpty() }) { button("Stop all sharing") { act(null, { it.showNothing(); true }) }; words("Nobody sees any of your chats then. You stay friends.", 13f, SOFT) }
+        if (all.any { it.sees.isNotEmpty() }) { button("Stop all sharing") { val gone = book.cut(); act(null, { it.tellGone(gone); true }) }; words("Nobody sees any of your chats then. You stay friends.", 13f, SOFT) }
         scroll.post { scroll.scrollTo(0, at) }
     }
 
@@ -99,10 +102,10 @@ class FriendsActivity : Activity() {
         when (f.state) {
             Friend.State.ASKS -> {
                 words("${f.name} accepted your invitation.", 16f, PAPER); words(code, 34f, PAPER)
-                words("Ask them which number they see. If it is the same one, it is really them.", 14f, SOFT)
+                words("Call them, or ask them in person, which number they see. If it is the same one, it is really them, and nobody is in between.", 14f, SOFT)
                 button("It is the same: be friends") { act(null, { it.admit(f.id); true }) }; button("No") { act(null, { it.remove(f.id); true }) }
             }
-            Friend.State.ASKED -> { words(code, 34f, PAPER); words("${f.name} has to say yes now, and will ask you for this number.", 14f, SOFT); button("Take it back") { act(null, { it.remove(f.id); true }) } }
+            Friend.State.ASKED -> { if (f.code.isEmpty()) words("Waiting for ${f.name}’s phone. The number to compare comes here as soon as it answers.", 15f, SOFT) else { words(code, 34f, PAPER); words("${f.name} has to say yes now, and will ask you for this number. If theirs is another one, take it back: somebody may be in between.", 14f, SOFT) }; button("Take it back") { act(null, { it.remove(f.id); true }) } }
             Friend.State.ON -> {
                 words(if (book.isThere(f)) "There now" else "Not there just now", 14f, if (book.isThere(f)) MINT else SOFT)
                 val theirs = service?.theirs?.all(System.currentTimeMillis()).orEmpty().filter { it.guest?.friend == f.id }
@@ -112,9 +115,9 @@ class FriendsActivity : Activity() {
                 words("What ${f.name} sees of yours", 16f, CLAY)
                 val mine = book.known()
                 if (mine.isEmpty()) words("Your chats are here as soon as your computer tells of them.", 14f, SOFT)
-                for (c in mine.sortedByDescending { it.id in f.sees }.take(15)) toggle(listOfNotNull(c.called, c.project?.takeIf { c.title != null }).joinToString(" · "), c.id in f.sees) { on -> act(null, { it.show(f.id, c.id, on); true }) }
+                for (c in mine.sortedByDescending { it.id in f.sees }.take(15)) toggle(listOfNotNull(c.called, c.project?.takeIf { c.title != null }).joinToString(" · "), c.id in f.sees) { on -> if (on) act(null, { it.show(f.id, c.id, true); true }) else { val gone = book.cut(f.id, c.id); act(null, { it.tellGone(gone); true }) } }
                 words("Of those: the names of the chat and the project, his costume, and whether he works, waits or is done. Nothing of what is written.", 13f, SOFT)
-                button("Remove ${f.name}") { AlertDialog.Builder(this).setMessage("Remove ${f.name}? You won’t see each other’s Clawds any more.").setPositiveButton("Remove") { _, _ -> act(null, { it.remove(f.id); true }) }.setNegativeButton("Keep", null).show() }
+                button("Remove ${f.name}") { AlertDialog.Builder(this).setMessage("Remove ${f.name}? You won’t see each other’s Clawds any more.").setPositiveButton("Remove") { _, _ -> book.cut(f.id); act(null, { it.remove(f.id); true }) }.setNegativeButton("Keep", null).show() }
             }
         }
     }

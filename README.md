@@ -4,7 +4,9 @@
 
 Clawd lives on your phone's lock screen. When Claude Code needs you and you have left your computer, he peeks up from the bottom of the screen, looks around and knocks on the glass.
 
-> **Early version (0.6.0).** The visits work on a Galaxy Z Fold, the only phone they have been tried on so far. The stand is new and has only been tested on a computer.
+![Clawd on the lock screen in the costume of his chat, nine of him at once, and in the corner with a notification](docs/clawds.png)
+
+> **Early version (0.7.0).** The visits work on a Galaxy Z Fold, the only phone they have been tried on so far. The stand and friends have only been tested on a computer.
 
 ## What he does
 
@@ -21,6 +23,14 @@ Locked, he has the whole screen. While you use the phone he peeks into a corner 
 - **Hold him** to dress him.
 - **Flick him away** if you are busy.
 
+### In the notification bar
+
+- **His icon** is at the top of the screen while he is on, and his notification says what Claude is at, in Claude's own words: "Percolating…", "Noodling…", "Hat-adjusting…", with the chats at work.
+- **News pops up**, one notification for each chat, with Clawd in its costume. A tap opens that chat. They stay until you look at them, swipe them away, or the chat goes on.
+- **Once more when you open the phone:** whoever came by while it was locked peeks up again in the corner, so you see who tapped on the glass.
+- **Quiet for an hour** keeps him away. News still lands in the list.
+- On Android 16 and newer, a small "2 busy" or "You!" can sit beside the clock. The phone decides whether it shows that. Android keeps the right side, by the battery, for itself.
+
 ### A pest, but he takes a hint
 
 | | When |
@@ -31,7 +41,7 @@ Locked, he has the whole screen. While you use the phone he peeks into a corner 
 
 Flick him away and he goes straight to "busy". He waits out calls and Do Not Disturb, and in a pocket he only buzzes. If you'd rather, turn off **Be a pest**.
 
-He doesn't come at all while you are at your computer, and he stops when you are back at it. (Knowing that works on Windows. Elsewhere he comes 20 seconds after Claude asks.)
+He doesn't come at all while you are at your computer, and he stops when you are back at it. (Knowing that works on Windows. It should on a Mac and on Linux with GNOME or `xprintidle`, but nobody has tried it there yet. Where it can't be known, he comes 20 seconds after Claude asks.)
 
 ## On the stand
 
@@ -96,7 +106,7 @@ See each other's Clawds. A friend sees only the chats that you pick for them: th
 
 1. In the app, press "Friends", write what friends call you, and press "Invite a friend". The link is good for one person and one day.
 2. They open it on their phone and press "Accept".
-3. Your phone shows six digits. Ask them which ones they see. If they are the same, press "It is the same: be friends".
+3. Both phones show six digits. Call each other and compare them. If they are the same, press "It is the same: be friends". If not, say no: somebody may be in between.
 
 "Stop all sharing" and "Remove" count at once.
 
@@ -107,7 +117,7 @@ Messages go from phone to phone over a small relay, which one of you puts online
 1. In the folder `relay`: `npm install`, then `npx wrangler login`, which opens your browser, then `npx wrangler deploy`. It says the address.
 2. At once, in Claude Code: `/clawdod:relay <address>`. The first phone that comes gets in, and after that only who has an invitation.
 
-The messages are locked on your phone and opened on your friend's (P-256, HKDF, AES-GCM), so the relay can't read them. It can see that two mailboxes talk, when, and how much. What nobody fetched is thrown away after about an hour.
+The messages are locked on your phone and opened on your friend's (P-256, HKDF, AES-GCM), so the relay can't read them. Comparing the six digits is what makes sure of that: each phone is held to its part of them before it learns the other's, so nobody in between can try until they fit. It can see that two mailboxes talk, when, and how much. What nobody fetched is thrown away after about an hour.
 
 ## Names
 
@@ -125,6 +135,7 @@ With `off` instead of a name it goes by its folder again. Anyone who sees your l
 - It goes straight from one to the other over your own Tailscale network. There is no server and no tracking.
 - The phone listens on its Tailscale address only, and only to the computers you paired.
 - On the computer, the plugin looks at how long ago the mouse or keyboard was touched, not at what was pressed. When Claude runs tests, it looks for the number that failed, and keeps only that. It looks up the chat's name in Claude Code's own files, and takes nothing else from there. It keeps scrambled ids of what is waiting in `~/.claudod`, the phone's address and key, what he wears where, and what you call your projects. If you have CAK3D_Claude, it looks up in there what you picked for him to wear.
+- With Tailscale off, the computer sends nothing.
 - He never unlocks the phone and can't answer for you.
 
 ## Building

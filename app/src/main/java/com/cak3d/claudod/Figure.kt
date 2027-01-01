@@ -48,6 +48,13 @@ class Figure(var costume: Costume) {
         if (holds) costume.held?.let { sprite(g, it, if (swings) armR else armL, onRight = swings) }
     }
 
+    /** Him as a small picture, such as for a notification. */
+    fun picture(size: Int): android.graphics.Bitmap {
+        val b = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+        u = maxOf(1f, kotlin.math.floor(minOf(size / 38f, size / 34f))); left = round(size / 2f - 12 * u); top = round(size / 2f - 7 * u)
+        draw(Canvas(b)); return b
+    }
+
     /** The one that gave out: a dark screen with a red cross. */
     fun laptop(g: Canvas) {
         val c = Costume.COLORS

@@ -58,12 +58,20 @@ class Link(private val pairing: Pairing, private val who: (String) -> Computer?,
 
     private fun serve(s: Socket) {
         s.soTimeout = 4000
-        val (status, body) = answer(s.getInputStream())
+        val (status, body) = answer(Hurried(s.getInputStream()))
         val bytes = body.toByteArray()
         s.getOutputStream().apply {
             write("HTTP/1.1 $status\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray())
             write(bytes); flush()
         }
+    }
+
+    /** Nobody gets to hold up the others by sending a letter now and then. */
+    private class Hurried(from: InputStream) : java.io.FilterInputStream(from) {
+        private val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(8)
+        private fun look() { if (System.nanoTime() > until) throw SocketTimeoutException() }
+        override fun read(): Int { look(); return super.read() }
+        override fun read(b: ByteArray, off: Int, len: Int): Int { look(); return super.read(b, off, len) }
     }
 
     internal fun answer(input: InputStream): Pair<String, String> {
@@ -85,7 +93,7 @@ class Link(private val pairing: Pairing, private val who: (String) -> Computer?,
         val bytes = ByteArray(long)
         var got = 0
         while (got < long) { val n = input.read(bytes, got, long - got); if (n < 0) return bad; got += n }
-        val o = try { JSONObject(String(bytes)) } catch (_: Exception) { return bad }
+        val o = try { Json.of(String(bytes)) } catch (_: Exception) { return bad }
         if (path == "/pair") {
             if (!pairing.matches(o.optString("code"))) return "403 Forbidden" to "{}"
             return "200 OK" to JSONObject().put("token", paired(Guest.tidy(o.opt("pc") as? String)?.take(40))).toString()

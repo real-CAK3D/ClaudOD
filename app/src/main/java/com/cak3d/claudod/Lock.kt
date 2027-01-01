@@ -15,8 +15,8 @@ object Lock {
     fun unb64(s: String): ByteArray = Base64.getUrlDecoder().decode(s)
     fun hash(s: String) = MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
 
-    /** Keys for one friendship: one for each direction, and six digits that are the same on both phones if nobody is in between. */
-    class Keys(val fromInviter: String, val fromGuest: String, val code: String)
+    /** Keys for one friendship: one for each direction, and one that the six digits are made with. */
+    class Keys(val fromInviter: String, val fromGuest: String, val check: String)
 
     fun newPair(): KeyPair = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
     /** The other one's key, if it is one of the same kind. The first 27 bytes say which kind. */
@@ -30,10 +30,20 @@ object Lock {
     /** `secret` was in the invitation, so whoever listens in later has neither that nor the phones' own keys. */
     fun agree(mine: PrivateKey, minePublic: PublicKey, other: String, secret: String, id: String, inviter: String, guest: String): Keys {
         val shared = KeyAgreement.getInstance("ECDH").run { init(mine); doPhase(theirs(other, minePublic), true); generateSecret() }
-        val all = derive(shared + secret.toByteArray(), "claudod 1|$id|$inviter|$guest", 72)
-        val n = all.copyOfRange(64, 72).fold(0L) { sum, b -> (sum shl 8) or (b.toLong() and 0xFF) }.ushr(1)
-        return Keys(b64(all.copyOfRange(0, 32)), b64(all.copyOfRange(32, 64)), "%06d".format(n % 1_000_000))
+        val all = derive(shared + secret.toByteArray(), "claudod 2|$id|$inviter|$guest", 96)
+        return Keys(b64(all.copyOfRange(0, 32)), b64(all.copyOfRange(32, 64)), b64(all.copyOfRange(64, 96)))
     }
+    /**
+     * Six digits that are the same on both phones if nobody is in between. Each phone adds a number of its own. The inviter's is
+     * promised in the invitation by its `seal`, and told only once the guest has answered. So whoever is in between has to settle on
+     * everything before they can know what the digits will be, and can't try until they fit.
+     */
+    fun code(check: String, inviters: String, guests: String): String {
+        val n = derive(unb64(check), "claudod code|$inviters|$guests", 8).fold(0L) { sum, b -> (sum shl 8) or (b.toLong() and 0xFF) }.ushr(1)
+        return "%06d".format(n % 1_000_000)
+    }
+    fun seal(id: String, number: String) = hash("claudod seal|$id|$number")
+
     /** HKDF, as in RFC 5869, without a salt. */
     fun derive(from: ByteArray, info: String, long: Int, salt: ByteArray = ByteArray(32)): ByteArray = derive(from, info.toByteArray(), long, salt)
     fun derive(from: ByteArray, info: ByteArray, long: Int, salt: ByteArray): ByteArray {

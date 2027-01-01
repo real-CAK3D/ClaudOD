@@ -1,7 +1,8 @@
 ---
 description: "Which relay your phone uses for friends: /clawdod:relay <address>"
 argument-hint: "<address of the relay>"
-allowed-tools: Bash(node *)
+allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/clawdod.mjs" *)
+disable-model-invocation: true
 ---
 The person asked: $ARGUMENTS
 

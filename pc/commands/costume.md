@@ -1,7 +1,7 @@
 ---
 description: "What Clawd wears on your phone, for this chat or for a project: /clawdod:costume chat <costume>"
 argument-hint: "chat <costume> | <part of the project's path> <costume> | off instead of a costume"
-allowed-tools: Bash(node *)
+allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/clawdod.mjs" *)
 ---
 The person asked: $ARGUMENTS
 

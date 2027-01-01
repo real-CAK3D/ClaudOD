@@ -47,7 +47,7 @@ class FriendsTest {
     private fun bring(vararg all: Friends): List<Heard?> { val said = ArrayList<Heard?>(); while (relay.mail.isNotEmpty()) { val (to, body) = relay.mail.removeAt(0); said += all.first { Lock.hash(it.key!!) == to }.hear(body) }; return said }
     private fun friends(): Pair<Friends, Friends> {
         val (ann, ben) = phone("Ann") to phone("Ben"); assertTrue(ann.settle(at))
-        assertTrue(ben.accept(ben.read(ann.invite()!!)!!)); assertEquals("Ben", (bring(ann, ben).single() as Heard.Changed).asks!!.name)
+        assertTrue(ben.accept(ben.read(ann.invite()!!)!!)); assertEquals("Ben", (bring(ann, ben).first() as Heard.Changed).asks!!.name)
         ann.admit(ann.all().single().id); bring(ann, ben); return ann to ben
     }
     private val mine = Guest("aaaaaaaaaaaa", Scene.NEED, """{"hat":{"picture":["rr"]}}""", "Shop", "Receipts", "session_01abcdefgh", "Desk")
@@ -63,13 +63,43 @@ class FriendsTest {
     @Test fun `both have to say yes, and then both see the same number`() {
         val (ann, ben) = phone("Ann") to phone("Ben"); assertNull(ann.invite()); assertTrue(ann.settle(at)); assertFalse(ben.settle(at))
         val link = ann.invite()!!; assertTrue(link.startsWith("$at/i#")); val i = ben.read(link)!!; assertEquals("Ann", i.name); assertFalse(ann.accept(i))
-        assertTrue(ben.accept(i)); assertFalse(ben.accept(i)); bring(ann, ben)
+        assertTrue(ben.accept(i)); assertFalse(ben.accept(i)); assertEquals("", ben.all().single().code); bring(ann, ben)
         val (a, b) = ann.all().single() to ben.all().single(); assertEquals(Friend.State.ASKS, a.state); assertEquals(Friend.State.ASKED, b.state); assertEquals(a.code, b.code); assertTrue(Regex("\\d{6}").matches(a.code))
         // Not before Ann says yes.
         ben.show(b.id, "bbbbbbbbbbbb", true); ben.share("need", mine.copy(chat = "bbbbbbbbbbbb"), null); assertTrue(relay.mail.isEmpty())
         ann.admit(a.id); bring(ann, ben); assertEquals(listOf(Friend.State.ON, Friend.State.ON), listOf(ann.all().single().state, ben.all().single().state))
         // An invitation is for one.
         val cat = phone("Cat"); cat.accept(cat.read(link)!!); assertTrue(bring(ann, ben).all { it == null }); assertEquals(1, ann.all().size)
+    }
+    @Test fun `who is in between can't choose the number`() {
+        // The digits hang on both numbers, and the invitation holds the inviter to theirs.
+        val check = Lock.b64(ByteArray(32) { 3 }); val (x, y) = newToken() to newToken(); assertEquals(Lock.code(check, x, y), Lock.code(check, x, y)); assertEquals(3, setOf(Lock.code(check, x, y), Lock.code(check, y, x), Lock.code(check, x, x)).size)
+        val (ann, ben) = phone("Ann") to phone("Ben"); ann.settle(at); val link = ann.invite()!!; assertFalse(String(Lock.unb64(link.substringAfter('#'))).contains(app.getSharedPreferences("Ann", 0).getString("invites", "")!!.substringAfter("\"number\":\"").take(64)))
+        val o = JSONObject(String(Lock.unb64(link.substringAfter('#')))).put("c", Lock.seal(ben.read(link)!!.id, newToken()))
+        assertTrue(ben.accept(ben.read("$at/i#" + Lock.b64(o.toString().toByteArray()))!!)); bring(ann, ben); ann.admit(ann.all().single().id); bring(ann, ben)
+        assertEquals("", ben.all().single().code); assertEquals(Friend.State.ASKED, ben.all().single().state)
+    }
+    @Test fun `what is lost on the way is said again`() {
+        val (ann, ben) = phone("Ann") to phone("Ben"); ann.settle(at); assertTrue(ben.accept(ben.read(ann.invite()!!)!!))
+        relay.mail.clear(); ben.retry(); assertEquals(1, bring(ann, ben).count { (it as? Heard.Changed)?.asks != null }); val id = ann.all().single().id; assertEquals(ann.all().single().code, ben.all().single().code)
+        ben.retry(); assertTrue(bring(ann, ben).none { (it as? Heard.Changed)?.asks != null })
+        ann.admit(id); relay.mail.clear(); assertEquals(Friend.State.ASKED, ben.all().single().state); ben.retry(); bring(ann, ben); assertEquals(Friend.State.ON, ben.all().single().state); ben.retry(); assertTrue(relay.mail.isEmpty())
+    }
+    @Test fun `anything a friend says means yes`() {
+        val (ann, ben) = phone("Ann") to phone("Ben"); ann.settle(at); ben.accept(ben.read(ann.invite()!!)!!); bring(ann, ben); ann.admit(ann.all().single().id); relay.mail.clear(); ann.greet(); bring(ann, ben); assertEquals(Friend.State.ON, ben.all().single().state)
+    }
+    @Test fun `a relay that hangs is left alone for a while, and then they hear how things are`() {
+        val (ann, ben) = friends(); ann.show(ann.all().single().id, mine.chat, true); relay.isUp = false; ann.share("live", mine, News("work", null, null)); relay.isUp = true
+        ann.share("live", mine, News("ask", null, null)); assertTrue(relay.mail.isEmpty()); time += 60_000; ann.greet()
+        assertEquals("ask", bring(ann, ben).filterIsInstance<Heard.News>().single().let { Friends.guest(it)!!.news!!.state })
+    }
+    @Test fun `a removal that didn't reach the relay is done later, and a lost answer doesn't lock anyone out`() {
+        val (ann, _) = friends(); relay.isUp = false; ann.remove(ann.all().single().id); assertEquals(1, relay.allowed[Lock.hash(ann.key!!)]!!.size); relay.isUp = true; ann.retry(); assertTrue(relay.allowed[Lock.hash(ann.key!!)]!!.isEmpty())
+        val keys = ArrayList<String>(); val cat = Friends(app, { time }, true, "cat") { _, _, key, _ -> keys += key; (if (keys.size == 1) 0 else 200) to JSONObject() }; assertFalse(cat.settle(at)); assertTrue(cat.settle(at)); assertEquals(1, keys.toSet().size)
+    }
+    @Test fun `what is built to topple the app is turned away`() {
+        for (bad in listOf("[".repeat(20_000), "{\"a\":" + "[".repeat(20_000), """{"a":[x",[x",[x",[1]]]]}""", "{'a':1}", "{\"a\":1}//x", "{a\\:1}")) { try { Json.of(bad); fail(bad.take(20)) } catch (_: org.json.JSONException) {} }
+        assertEquals("[[[\"", Json.of("""{"a":"[[[\"","b":[{"c":-1.5E3,"d":true}]}""").getString("a")); val (_, ben) = friends(); assertNull(ben.hear("{\"f\":" + "[".repeat(20_000)))
     }
     @Test fun `an old invitation is no good, and neither is half of one`() {
         val (ann, ben) = phone("Ann") to phone("Ben"); ann.settle(at); val link = ann.invite()!!

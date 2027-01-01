@@ -19,7 +19,7 @@ class Mail(private val friends: (Mail) -> Friends, private val onHeard: (Heard) 
 
     fun post(relay: String, path: String, key: String, body: String): Pair<Int, JSONObject> = try {
         http.newCall(Request.Builder().url(relay + path).header("Authorization", "Bearer $key").post(body.toRequestBody("application/json".toMediaType())).build()).execute().use { r ->
-            r.code to try { JSONObject(r.peekBody(4096).string()) } catch (_: Exception) { JSONObject() }
+            r.code to try { Json.of(r.peekBody(4096).string()) } catch (_: Exception) { JSONObject() }
         }
     } catch (_: Exception) { 0 to JSONObject() }
 
@@ -28,7 +28,7 @@ class Mail(private val friends: (Mail) -> Friends, private val onHeard: (Heard) 
     /** The same, for who can wait for it. */
     fun <T> ask(what: (Friends) -> T): T? = try { thread.submit(Callable { what(book).also { listen() } }).get(20, TimeUnit.SECONDS) } catch (_: Exception) { null }
     /** Anew, such as after another network. What came meanwhile is told then, so nothing is lost by it. */
-    fun renew() { try { thread.execute { drop(); tries = 0; listen() } } catch (_: RejectedExecutionException) {} }
+    fun renew() { try { thread.execute { drop(); tries = 0; listen(); try { book.retry() } catch (_: Exception) {} } } catch (_: RejectedExecutionException) {} }
     fun close() { try { thread.execute { drop(); thread.shutdownNow() } } catch (_: RejectedExecutionException) {} }
 
     private fun drop() { again?.cancel(false); line?.cancel(); line = null; say(false) }
@@ -42,7 +42,11 @@ class Mail(private val friends: (Mail) -> Friends, private val onHeard: (Heard) 
             private fun here(ws: WebSocket, what: () -> Unit) { try { thread.execute { if (ws === line) what() } } catch (_: RejectedExecutionException) {} }
             override fun onOpen(webSocket: WebSocket, response: Response) = here(webSocket) { tries = 0; say(true) }
             override fun onMessage(webSocket: WebSocket, text: String) = here(webSocket) {
-                try { val o = JSONObject(text); book.hear(o.getString("body"))?.let(onHeard); webSocket.send(JSONObject().put("got", o.getLong("n")).toString()) } catch (_: Exception) {}
+                try {
+                    val o = Json.of(text); val got = JSONObject().put("got", o.getLong("n")).toString()
+                    // Also what makes no sense was got, or it would come again and again.
+                    try { book.hear(o.getString("body"))?.let(onHeard) } finally { webSocket.send(got) }
+                } catch (_: Exception) {}
             }
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(1000, null); gone(webSocket) }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = gone(webSocket)

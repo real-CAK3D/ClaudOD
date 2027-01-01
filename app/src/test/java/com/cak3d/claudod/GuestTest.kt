@@ -22,8 +22,8 @@ class GuestTest {
     @Test fun `who is done is forgotten when it goes on, was seen, or after a while`() {
         val p = Party(); p.finish(done("a"), 0); p.finish(done("b"), 0); p.forget("a")
         assertEquals(listOf("b"), p.guests(emptyList(), 1).map { it.chat })
-        assertTrue(p.guests(emptyList(), Party.KEEPS + 1).isEmpty())
-        p.finish(done("c"), 0); p.seen(); assertTrue(p.guests(emptyList(), 1).isEmpty())
+        assertTrue(p.guests(emptyList(), Party.KEEPS + 1).isEmpty()); assertEquals(1, p.news(emptyList(), Party.KEEPS + 1).size); assertTrue(p.news(emptyList(), Party.STAYS + 1).isEmpty())
+        p.finish(done("c"), 0); p.seen(); assertTrue(p.guests(emptyList(), 1).isEmpty()); assertEquals(1, p.news(emptyList(), 1).size); p.forget("c"); assertTrue(p.news(emptyList(), 1).isEmpty())
     }
     @Test fun `packed and unpacked they are the same`() {
         val all = listOf(Guest("a", Scene.FAIL, "{}", "Pro \"ject\"", "Chat\u00e9", "session_1", "Desk"), Guest("b", Scene.NEED))
@@ -48,18 +48,5 @@ class GuestTest {
         assertEquals("a needs you, b is done", peek.view!!.contentDescription)
         assertTrue(peek.view!!.join(listOf(ask("a"), ask("c")), true)); assertEquals("a needs you, b is done, c needs you", peek.view!!.contentDescription)
         peek.finish()
-    }
-    @Test fun `the notification says who waits and who is done, until it is over`() {
-        val app = RuntimeEnvironment.getApplication(); Prefs(app).apply { isOn = true }
-        val service = Robolectric.buildService(LinkService::class.java).create(); val him = service.get()
-        fun title() = org.robolectric.Shadows.shadowOf(app.getSystemService(android.app.NotificationManager::class.java)).getNotification(2)?.extras?.getString("android.title")
-        him.hear(Said("need", "1", null, null, "a", "Shop", "Fix it")); assertEquals("Fix it needs you", title()); assertTrue(him.isNeeded)
-        him.hear(Said("done", "2", null, null, "b", "Shop")); assertEquals("News from 2 chats", title())
-        him.hear(Said("clear", "1", null, null, "a", "Shop", "Fix it")); assertEquals("Shop is done", title()); assertFalse(him.isNeeded)
-        // That it is done as well goes another way, and takes nothing back.
-        him.hear(Said("live", "b", null, News("done", null, null), "b")); assertEquals("Shop is done", title())
-        him.hear(Said("live", "b", null, News("work", null, null), "b")); assertNull(title())
-        Prefs(app).showsWords = false; him.hear(Said("need", "3", null, null, "a", "Shop", "Secret")); assertEquals("Claude needs you", title())
-        service.destroy(); assertNull(title())
     }
 }

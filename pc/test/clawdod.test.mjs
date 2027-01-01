@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { costumeFor, failing, fought, meaning, projectOf, testsIn, titleIn, pickedFor, sewn } from '../clawdod.mjs'
+import { costumeFor, failing, fought, linuxIdle, macIdle, meaning, projectOf, testsIn, titleIn, pickedFor, sewn } from '../clawdod.mjs'
 
 const SCRIPT = fileURLToPath(new URL('../clawdod.mjs', import.meta.url))
 const sleep = ms => new Promise(done => setTimeout(done, ms))
@@ -54,6 +54,22 @@ test('away from the computer: the phone hears of it, and that it was answered', 
   assert.doesNotMatch(w.heard.map(one => one.text).join(), /hush|rm |Bash|secretproject|G:/i)
   assert.deepEqual(w.waiting(), [])
   w.end()
+})
+test('it is said again now and then, and one that was allowed but takes long is no question', async () => {
+  const w = await world(100); const note = status => writeFileSync(join(w.home, 'sessions', '1.json'), JSON.stringify({ sessionId: 's', name: 'Fix it', status }))
+  note('waiting'); const waits = w.hook({ hook_event_name: 'PermissionRequest', ...ASK })
+  await until(() => w.heard.length >= 2, 15_000); assert.equal(w.heard[0].id, w.heard[1].id); note('busy'); await waits
+  assert.equal(w.heard.at(-1).kind, 'clear'); assert.ok(w.heard.slice(0, -1).every(one => one.kind === 'need')); w.end()
+})
+test('a wait that was ended from outside doesn\'t keep the next one away, and a large costume doesn\'t either', async () => {
+  const w = await world(100); writeFileSync(join(w.home, 'costumes', 'my', 'hat.json'), JSON.stringify({ name: 'Hat', colors: { s: 'x'.repeat(21_000) }, hat: { picture: ['rr'] } }))
+  const first = w.hook({ hook_event_name: 'PermissionRequest', ...ASK }); await until(() => w.waiting().length === 1); const [name] = w.waiting(); await w.hook({ hook_event_name: 'PostToolUse', ...ASK }); await first
+  const old = new Date(Date.now() - 600_000); writeFileSync(join(w.home, 'waiting', name), ''); utimesSync(join(w.home, 'waiting', name), old, old); w.heard.length = 0
+  const waits = w.hook({ hook_event_name: 'PermissionRequest', ...ASK }); await until(() => w.heard.length === 1); assert.equal(w.heard[0].costume, undefined); await w.hook({ hook_event_name: 'PostToolUse', ...ASK }); await waits; w.end()
+})
+test('it also runs by way of a link', async () => {
+  const w = await world(1); const link = join(w.home, 'linked'); symlinkSync(fileURLToPath(new URL('..', import.meta.url)), link, 'junction')
+  const said = await new Promise(done => { const p = spawn(process.execPath, [join(link, 'clawdod.mjs'), 'what']); let out = ''; p.stdout.on('data', d => (out += d)); p.on('exit', () => done(out)) }); assert.match(said, /pair <address>/); w.end()
 })
 test('at the computer: the phone hears nothing', async () => {
   const w = await world(1)
@@ -105,6 +121,10 @@ test('what a chat is called, by its file if it is not running', async () => {
   assert.equal(titleIn(rows), 'Mine'); assert.equal(titleIn(rows.slice(rows.indexOf('\n') + 1)), 'New'); assert.equal(titleIn(''), undefined)
   const w = await world(100); const file = join(w.home, 't.jsonl'); writeFileSync(file, 'x'.repeat(2_000_000) + '\n' + rows)
   await w.hook({ hook_event_name: 'UserPromptSubmit', session_id: 'other', transcript_path: file }); assert.equal(w.lives[0].title, 'Mine'); w.end()
+})
+test('how long nobody touched a Mac or a Linux computer', () => {
+  assert.equal(macIdle('  |   "HIDIdleTime" = 61234567890\n'), 61); assert.equal(macIdle('nothing'), undefined)
+  assert.equal(linuxIdle('(uint64 45678,)\n'), 45); assert.equal(linuxIdle('3999\n'), 3); assert.equal(linuxIdle(''), undefined)
 })
 test('a relay has to be a safe address', async () => {
   const w = await world(0)

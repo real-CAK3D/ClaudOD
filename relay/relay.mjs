@@ -5,7 +5,9 @@ import { DurableObject } from 'cloudflare:workers'
 
 const HOUR = 3600_000
 /** How much a mailbox holds, and for how long. Old news is of no use to anyone. */
-const [MOST, KEEPS, LARGE, FRIENDS, A_MINUTE] = [60, HOUR, 24_000, 50, 60]
+const [KEEPS, LARGE, FRIENDS, A_MINUTE] = [HOUR, 24_000, 50, 60]
+/** Of that, each friend has a part, so that one who sends a lot can't push out what the others sent. */
+const EACH = 30
 const KEY = /^[0-9a-f]{64}$/
 const json = (body, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } })
 const hash = async text => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map(one => one.toString(16).padStart(2, '0')).join('')
@@ -24,15 +26,19 @@ export class Box extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env)
     this.sql = ctx.storage.sql
-    this.sql.exec('CREATE TABLE IF NOT EXISTS mine (is_open INTEGER)')
-    this.sql.exec('CREATE TABLE IF NOT EXISTS friends (key TEXT PRIMARY KEY)')
-    this.sql.exec('CREATE TABLE IF NOT EXISTS tickets (key TEXT PRIMARY KEY, until INTEGER)')
-    this.sql.exec('CREATE TABLE IF NOT EXISTS mail (n INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT, at INTEGER)')
+    if (this.isOpen()) this.prepare()
     /** How much each friend sent in this minute. Lost when it sleeps, which it doesn't while somebody sends a lot. */
     this.sent = new Map()
   }
-  isOpen() { return this.sql.exec('SELECT 1 FROM mine').toArray().length > 0 }
-  open() { if (!this.isOpen()) this.sql.exec('INSERT INTO mine VALUES (1)') }
+  /** Nothing is kept for a mailbox that nobody opened, whatever name a stranger makes up. */
+  isOpen() { return this.sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'mine'").toArray().length > 0 && this.sql.exec('SELECT 1 FROM mine').toArray().length > 0 }
+  prepare() {
+    this.sql.exec('CREATE TABLE IF NOT EXISTS mine (is_open INTEGER)')
+    this.sql.exec('CREATE TABLE IF NOT EXISTS friends (key TEXT PRIMARY KEY)')
+    this.sql.exec('CREATE TABLE IF NOT EXISTS tickets (key TEXT PRIMARY KEY, until INTEGER)')
+    this.sql.exec('CREATE TABLE IF NOT EXISTS letters (n INTEGER PRIMARY KEY AUTOINCREMENT, whose TEXT, body TEXT, at INTEGER)')
+  }
+  open() { if (!this.isOpen()) { this.prepare(); this.sql.exec('INSERT INTO mine VALUES (1)') } }
 
   /** A ticket lets one new phone in, within a day. */
   addTicket(key) {
@@ -40,7 +46,7 @@ export class Box extends DurableObject {
     if (this.sql.exec('SELECT COUNT(*) AS n FROM tickets').one().n >= 20) return false
     this.sql.exec('INSERT OR REPLACE INTO tickets VALUES (?, ?)', key, Date.now() + 24 * HOUR); return true
   }
-  useTicket(key) { return this.sql.exec('DELETE FROM tickets WHERE key = ? AND until >= ? RETURNING key', key, Date.now()).toArray().length > 0 }
+  useTicket(key) { return this.isOpen() && this.sql.exec('DELETE FROM tickets WHERE key = ? AND until >= ? RETURNING key', key, Date.now()).toArray().length > 0 }
 
   allow(key) {
     if (this.sql.exec('SELECT COUNT(*) AS n FROM friends WHERE key <> ?', key).one().n >= FRIENDS) return false
@@ -49,33 +55,33 @@ export class Box extends DurableObject {
   forbid(key) { this.sql.exec('DELETE FROM friends WHERE key = ?', key) }
 
   async put(key, body) {
-    if (this.sql.exec('SELECT 1 FROM friends WHERE key = ?', key).toArray().length === 0) return { status: 403 }
+    if (!this.isOpen() || this.sql.exec('SELECT 1 FROM friends WHERE key = ?', key).toArray().length === 0) return { status: 403 }
     const minute = Math.floor(Date.now() / 60_000)
     const was = this.sent.get(key)
     const n = was?.minute === minute ? was.n + 1 : 1
     this.sent.set(key, { minute, n })
     if (n > A_MINUTE) return { status: 429 }
-    this.sql.exec('DELETE FROM mail WHERE at < ?', Date.now() - KEEPS)
-    const { n: number } = this.sql.exec('INSERT INTO mail (body, at) VALUES (?, ?) RETURNING n', body, Date.now()).one()
-    this.sql.exec('DELETE FROM mail WHERE n <= ?', number - MOST)
+    this.sql.exec('DELETE FROM letters WHERE at < ?', Date.now() - KEEPS)
+    const { n: number } = this.sql.exec('INSERT INTO letters (whose, body, at) VALUES (?, ?, ?) RETURNING n', key, body, Date.now()).one()
+    this.sql.exec('DELETE FROM letters WHERE whose = ? AND n NOT IN (SELECT n FROM letters WHERE whose = ? ORDER BY n DESC LIMIT ?)', key, key, EACH)
     await this.ctx.storage.setAlarm(Date.now() + KEEPS + 1000)
     const there = this.ctx.getWebSockets()
     for (const one of there) try { one.send(JSON.stringify({ n: number, body })) } catch { /* It is gone. It hears of it next time. */ }
     return { status: 200, isThere: there.length > 0 }
   }
-  alarm() { this.sql.exec('DELETE FROM mail WHERE at < ?', Date.now() - KEEPS) }
+  alarm() { if (this.isOpen()) this.sql.exec('DELETE FROM letters WHERE at < ?', Date.now() - KEEPS) }
 
   /** Only its owner gets here. What came meanwhile is told first. */
   fetch() {
     const [mine, its] = Object.values(new WebSocketPair())
     for (const old of this.ctx.getWebSockets()) try { old.close(4000, 'another one came') } catch { /* Gone already. */ }
     this.ctx.acceptWebSocket(its)
-    for (const { n, body } of this.sql.exec('SELECT n, body FROM mail WHERE at >= ? ORDER BY n', Date.now() - KEEPS)) its.send(JSON.stringify({ n, body }))
+    for (const { n, body } of this.sql.exec('SELECT n, body FROM letters WHERE at >= ? ORDER BY n', Date.now() - KEEPS)) its.send(JSON.stringify({ n, body }))
     return new Response(null, { status: 101, webSocket: mine })
   }
   /** What the phone has got is thrown away. */
   webSocketMessage(ws, text) {
-    try { const { got } = JSON.parse(text); if (Number.isSafeInteger(got)) this.sql.exec('DELETE FROM mail WHERE n <= ?', got) } catch { ws.close(1003, 'not understood') }
+    try { const { got } = JSON.parse(text); if (Number.isSafeInteger(got)) this.sql.exec('DELETE FROM letters WHERE n <= ?', got) } catch { ws.close(1003, 'not understood') }
   }
   webSocketClose(ws, code) { try { if (code >= 1000 && code < 5000 && ![1004, 1005, 1006, 1015].includes(code)) ws.close(code); else ws.close() } catch { /* Closed already. */ } }
 }

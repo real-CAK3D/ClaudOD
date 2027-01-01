@@ -30,7 +30,7 @@ class Costume(val hat: Sprite?, val clothes: Sprite?, val sleeves: Char?, val he
         val NONE = Costume(null, null, null, null, null, null, emptyMap())
 
         /** The costume, or null if this is not one. */
-        fun parse(json: String?): Costume? = try { if (json.isNullOrBlank() || json.length > 16_000) null else from(JSONObject(json)) } catch (_: Exception) { null }
+        fun parse(json: String?): Costume? = try { if (json.isNullOrBlank() || json.length > 16_000) null else from(Json.of(json)) } catch (_: Exception) { null }
 
         private fun from(o: JSONObject): Costume? {
             val own = HashMap<Char, Int>()

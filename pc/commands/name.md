@@ -1,7 +1,7 @@
 ---
 description: "What a project is called on your phone: /clawdod:name <part of its path> <name>"
 argument-hint: "<part of the project's path> <name> | off instead of a name"
-allowed-tools: Bash(node *)
+allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/clawdod.mjs" *)
 ---
 The person asked: $ARGUMENTS
 

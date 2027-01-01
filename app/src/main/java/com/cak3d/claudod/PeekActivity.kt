@@ -8,6 +8,10 @@ import android.os.Bundle
 /** Him on the lock screen. It never unlocks anything: only you do, after a tap on him. */
 class PeekActivity : Activity() {
     var view: ClawdView? = null; private set
+    /** He was tapped, so he leads to where he comes from. */
+    private var isLeading = false
+    /** Somebody unlocked the phone by themselves, so he is in the way. */
+    fun makeWay() { if (!isLeading) finish() }
 
     override fun onCreate(b: Bundle?) { super.onCreate(b); current = this; play(intent) }
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); play(i) }
@@ -21,7 +25,7 @@ class PeekActivity : Activity() {
         view.onOver = ::finish
         view.onElsewhere = { LinkService.current?.seen(); finish() }
         view.onFlicked = { LinkService.current?.flicked(); finish() }
-        view.onTapped = { LinkService.current?.seen(); unlock { LinkService.openGuest(this, it) } }
+        view.onTapped = { unlock { LinkService.current?.touched(it.chat); LinkService.openGuest(this, it) } }
         view.onHeld = { unlock { LinkService.holdGuest(this, it) } }
         this.view = view
         setContentView(view)
@@ -29,6 +33,7 @@ class PeekActivity : Activity() {
 
     private fun unlock(then: () -> Unit) {
         val km = getSystemService(KeyguardManager::class.java)
+        isLeading = true
         if (!km.isKeyguardLocked) { then(); return finish() }
         km.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
             override fun onDismissSucceeded() { then(); finish() }
@@ -38,5 +43,9 @@ class PeekActivity : Activity() {
     }
 
     override fun onDestroy() { if (current === this) current = null; super.onDestroy() }
-    companion object { var current: PeekActivity? = null; private set }
+    companion object {
+        /** The one that is there, and not just leaving: nobody could join him then. */
+        var current: PeekActivity? = null; private set
+            get() = field?.takeIf { !it.isFinishing }
+    }
 }
