@@ -8,8 +8,8 @@ android {
         applicationId = "com.cak3d.claudod"
         minSdk = 31
         targetSdk = 36
-        versionCode = 7
-        versionName = "0.5.0"
+        versionCode = 8
+        versionName = "0.6.0"
         // Only for the emulator, which has no Tailscale: gradlew assembleDebug -PonLoopback=true
         buildConfigField("boolean", "ON_LOOPBACK", (project.findProperty("onLoopback") ?: "false").toString())
     }
@@ -29,6 +29,8 @@ android {
 }
 dependencies {
     androidJar.name("org.robolectric:android-all-instrumented:15-robolectric-13954326-i7")
+    // The line to the relay, for friends.
+    implementation("com.squareup.okhttp3:okhttp:5.5.1")
     testImplementation("junit:junit:4.13.2")
     // Android itself, for the tests: they draw his screens to app/build/shots.
     testImplementation("org.robolectric:robolectric:4.16")

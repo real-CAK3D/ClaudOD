@@ -44,7 +44,7 @@ class MainActivity : Activity() {
     private fun fill() {
         list.removeAllViews()
         list.addView(ClawdView(this, listOf(Guest("me", Scene.NEED)), words = false, loops = true), LinearLayout.LayoutParams(-1, dp(170)))
-        words("ClaudOD", 28f, PAPER); words("Claude On Deck", 17f, CLAY); words("Clawd comes by when Claude needs you.", 15f, SOFT)
+        words("ClawdOD", 28f, PAPER); words("Clawd On Deck", 17f, CLAY); words("Clawd comes by when Claude needs you.", 15f, SOFT)
 
         val mayNotify = checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED || Build.VERSION.SDK_INT < 33
         val mayShow = Settings.canDrawOverlays(this)
@@ -68,13 +68,17 @@ class MainActivity : Activity() {
         for (one in paired) { words("✓ ${one.called}", 16f, MINT); button("Forget ${one.called}") { computers.forget(one.id); Closet(this).forget(one.id); code = null; fill() } }
         code?.let {
             words(it.chunked(3).joinToString(" "), 40f, PAPER)
-            words("Within two minutes, type this in Claude Code on your computer:\n/claudod:pair ${address ?: "<address>"} $it", 14f, SOFT, true)
+            words("Within two minutes, type this in Claude Code on your computer:\n/clawdod:pair ${address ?: "<address>"} $it", 14f, SOFT, true)
         }
         if (address != null) button(if (paired.isEmpty()) "Pair a computer" else "Pair another computer") {
             before = computers.all(); code = LinkService.pairing.open(); fill()
             handler.removeCallbacksAndMessages("code")
             handler.postDelayed({ code = null; LinkService.pairing.close(); fill() }, "code", 120_000)
         }
+
+        section("4. Friends")
+        words("See each other’s Clawds. They see nothing until you pick a chat for them.", 14f, SOFT)
+        button("Friends") { startActivity(Intent(this, FriendsActivity::class.java)) }
 
         section("How he is")
         toggle("Be a pest", prefs.isPest, "Knocks four times in under three minutes. If you don’t answer you’re busy, so then he waits 10, 30 and 60 minutes. Off: he knocks once before he waits.") { prefs.isPest = it }

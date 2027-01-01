@@ -65,7 +65,7 @@ class CostumeActivity : Activity() {
             for ((name, whole, shown) in some) addView(tile(name, shown, whole.toString() == wears?.toString()) { wear(whole) }, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) })
             repeat(across - some.size) { addView(View(context), LinearLayout.LayoutParams(0, 1, 1f).apply { setMargins(dp(4), 0, dp(4), 0) }) }
         })
-        if (all.isEmpty()) words("The costumes come from your computer as soon as Claude does something there. It needs the latest ClaudOD plugin.", 15f, GOLD)
+        if (all.isEmpty()) words("The costumes come from your computer as soon as Claude does something there. It needs the latest ClawdOD plugin.", 15f, GOLD)
         if (closet.picked(guest, isProject) != null) row(listOf("Go by the computer again" to false)) { wear(null) }
         words("This counts on this phone. Your computer keeps its own.", 13f, SOFT)
         scroll.post { scroll.scrollTo(0, at) }
@@ -88,7 +88,7 @@ class CostumeActivity : Activity() {
     }
 
     /** Him, standing still. */
-    private class Look(c: Context, costume: Costume) : View(c) {
+    internal class Look(c: Context, costume: Costume) : View(c) {
         private val him = Figure(costume)
         override fun onDraw(g: Canvas) {
             him.u = max(1f, floor(min(width / 38f, height / 34f)))

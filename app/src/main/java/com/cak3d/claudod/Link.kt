@@ -40,7 +40,8 @@ fun newToken() = ByteArray(32).also { SecureRandom().nextBytes(it) }.joinToStrin
  * Tailscale encrypts what comes, and the token says who it is from.
  */
 class Link(private val pairing: Pairing, private val who: (String) -> Computer?, private val paired: (String?) -> String, private val onStand: () -> Boolean = { false },
-    private val hasCloset: (Computer, String) -> Boolean = { _, _ -> true }, private val closet: (Computer, JSONObject) -> Boolean = { _, _ -> false }, private val said: (Said) -> Unit) {
+    private val hasCloset: (Computer, String) -> Boolean = { _, _ -> true }, private val closet: (Computer, JSONObject) -> Boolean = { _, _ -> false },
+    private val relay: (String) -> Boolean = { false }, private val said: (Said) -> Unit) {
     @Volatile private var socket: ServerSocket? = null
     val address: String? get() = socket?.takeIf { !it.isClosed }?.inetAddress?.hostAddress
 
@@ -51,7 +52,7 @@ class Link(private val pairing: Pairing, private val who: (String) -> Computer?,
         val s = ServerSocket()
         try { s.reuseAddress = true; s.bind(InetSocketAddress(at, PORT), 8) } catch (_: Exception) { s.close(); return }
         socket = s
-        Thread({ while (!s.isClosed) try { s.accept().use(::serve) } catch (_: Exception) { if (!s.isClosed) TimeUnit.MILLISECONDS.sleep(50) } }, "claudod-link").apply { isDaemon = true }.start()
+        Thread({ while (!s.isClosed) try { s.accept().use(::serve) } catch (_: Exception) { if (!s.isClosed) TimeUnit.MILLISECONDS.sleep(50) } }, "clawdod-link").apply { isDaemon = true }.start()
     }
     @Synchronized fun close() { socket?.close(); socket = null }
 
@@ -90,6 +91,7 @@ class Link(private val pairing: Pairing, private val who: (String) -> Computer?,
             return "200 OK" to JSONObject().put("token", paired(Guest.tidy(o.opt("pc") as? String)?.take(40))).toString()
         }
         if (path == "/closet" && from != null) return if (closet(from, o)) "200 OK" to "{}" else bad
+        if (path == "/relay") return "200 OK" to "{\"in\":${relay(o.optString("url"))}}"
         if (path != "/say") return "404 Not Found" to "{}"
         val kind = o.optString("kind"); val id = o.optString("id")
         if (kind !in KINDS || !Regex("[0-9a-f]{1,64}").matches(id)) return bad

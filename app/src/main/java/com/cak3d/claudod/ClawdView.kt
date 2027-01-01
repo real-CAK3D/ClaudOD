@@ -157,7 +157,7 @@ class ClawdView(c: Context, guests: List<Guest>, private val words: Boolean, pri
             one.lines = if (g.name == null) listOfNotNull(one.scene.words.ifEmpty { null }?.let { layout(it, size, PAPER, wide, 2) }) else listOfNotNull(
                 g.place?.takeIf { g.title != null }?.let { layout(it, size * 0.72f, SOFT, wide, 1) },
                 layout(g.name!!, size * 1.1f, PAPER, wide, 2),
-                layout(one.scene.does.ifEmpty { "Thanks!" }, size * 0.9f, colorOf(one.scene), wide, 1))
+                layout(g.doesIn(one.scene).ifEmpty { "Thanks!" }, size * 0.9f, colorOf(one.scene), wide, 1))
         }
         return one.lines
     }
@@ -169,7 +169,7 @@ class ClawdView(c: Context, guests: List<Guest>, private val words: Boolean, pri
     private fun tag(g: Canvas, one: One, cell: RectF, t: Float, more: Int) {
         val wide = TAG * d - 20 * d; val it = one.guest
         val name = layout(it.name!!, 14 * d, PAPER, wide, 1)
-        val how = layout(one.scene.does.ifEmpty { "Thanks!" } + (if (it.title != null && it.place != null) " · ${it.place}" else "") + (if (more > 0) " · +$more more" else ""), 12 * d, colorOf(one.scene), wide, 1)
+        val how = layout(it.doesIn(one.scene).ifEmpty { "Thanks!" } + (if (it.title != null && it.place != null) " · ${it.place}" else "") + (if (more > 0) " · +$more more" else ""), 12 * d, colorOf(one.scene), wide, 1)
         val w = max(name.getLineWidth(0), how.getLineWidth(0)) + 20 * d; val h = name.height + how.height + 10 * d
         val a = fade(one, t); val box = RectF(cell.left - w, cell.centerY() - h / 2, cell.left, cell.centerY() + h / 2)
         paint.color = 0xFF1F1E1D.toInt(); paint.alpha = a * 235 / 255; g.drawRoundRect(box, 10 * d, 10 * d, paint)

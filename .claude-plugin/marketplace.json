@@ -1,5 +1,5 @@
 {
-  "name": "claudod",
+  "name": "clawdod",
   "owner": { "name": "CAK3D" },
-  "plugins": [{ "name": "claudod", "source": "./pc", "description": "Clawd pops up on your phone when Claude needs you" }]
+  "plugins": [{ "name": "clawdod", "source": "./pc", "description": "Clawd pops up on your phone when Claude needs you" }]
 }

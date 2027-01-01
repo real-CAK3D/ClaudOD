@@ -1,4 +1,4 @@
-// Tells ClaudOD on your phone when Claude needs you. No dependencies. It sends the kind of thing that happened, a scrambled id, the
+// Tells ClawdOD on your phone when Claude needs you. No dependencies. It sends the kind of thing that happened, a scrambled id, the
 // costume, the names of the project and the chat, and how many tests fail, and nothing else: not what Claude or you wrote, not the folder.
 import { createHash } from 'node:crypto'
 import { spawn } from 'node:child_process'
@@ -95,7 +95,7 @@ export function costumeFor(folder, costumes = {}) {
   const fits = Object.keys(costumes).filter(part => slashes(folder ?? '').includes(slashes(part))).sort((a, b) => b.length - a.length)
   return fits.length > 0 ? costumes[fits[0]] : costumes['*']
 }
-/** All costume files, by the name that goes with /claudod:costume. Teams are not something to wear. */
+/** All costume files, by the name that goes with /clawdod:costume. Teams are not something to wear. */
 function allCostumes() {
   if (!existsSync(COSTUMES)) return []
   return readdirSync(COSTUMES, { withFileTypes: true })
@@ -360,6 +360,17 @@ async function pair(address = '', code = '') {
     return 'Paired. Clawd will come by when Claude needs you.'
   } catch { return 'The phone can’t be reached. Is Tailscale on at both ends, and is Clawd switched on in the app?' }
 }
+/** Tells the phone which relay to take a mailbox on, for friends. */
+async function relay(url = '') {
+  const at = url.replace(/\/+$/, '').toLowerCase(); const { phone, token } = config()
+  if (!/^https:\/\/[a-z0-9.-]{3,120}(:\d{1,5})?$/.test(at)) return 'That is not the address of a relay. It looks like https://clawdod-relay.<your name>.workers.dev'
+  if (!phone || !token) return 'Not paired yet: press “Pair a computer” in the app.'
+  try {
+    const { status, body } = await post(phone, '/relay', { url: at }, token, 25_000)
+    return status === 401 ? 'The phone doesn’t know this computer any more. Pair them again.' : status === 404 ? 'The app on the phone is too old for friends. Update it first.'
+      : body.in === true ? 'Your phone has a mailbox there. In the app, press “Friends” to invite somebody.' : 'The phone got no mailbox there. Either the relay can’t be reached, or another phone was there first, or you have friends on another relay.'
+  } catch { return 'The phone can’t be reached. Is Tailscale on at both ends, and is Clawd switched on in the app?' }
+}
 const HERE = () => process.env.CLAUDE_CODE_SESSION_ID
 function costume(part, ...rest) {
   const [all, name] = [config(), rest.join(' ')]
@@ -367,7 +378,7 @@ function costume(part, ...rest) {
   const chat = session === undefined ? undefined : short(session)
   if (part === undefined) return [`Costumes: ${allCostumes().join(', ') || 'none'}`, `This chat: ${all.chats?.[chat]?.wears ?? 'nothing of its own'}`, `Here he wears now: ${worn(session, process.cwd())?.name ?? 'nothing'}`, ...Object.entries(all.costumes ?? {}).map(([where, what]) => `${where}: ${what}`)].join('\n')
   const isChat = part === 'chat'
-  if (isChat && chat === undefined) return 'Which chat this is can’t be told from here. Use /claudod:costume in the chat itself.'
+  if (isChat && chat === undefined) return 'Which chat this is can’t be told from here. Use /clawdod:costume in the chat itself.'
   const isOff = name === 'off'
   const wears = isOff ? undefined : nameLike(name)
   if (!isOff && wears === undefined) return `There is no costume “${name}”. There are: ${allCostumes().join(', ') || 'none'}`
@@ -401,5 +412,5 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
   if (verb === 'hook') {
     // Whatever goes wrong here is never Claude's problem.
     try { let text = ''; for await (const part of process.stdin) text += part; await hook(JSON.parse(text)) } catch { /* Then he stays at home. */ }
-  } else console.log(verb === 'pair' ? await pair(...rest) : verb === 'costume' ? costume(...rest) : verb === 'name' ? name(...rest) : verb === 'test' ? await test() : 'pair <address> <code> | costume [chat|<part of a path> <costume>|off] | name [<part of a path> <name>|off] | test')
+  } else console.log(verb === 'pair' ? await pair(...rest) : verb === 'costume' ? costume(...rest) : verb === 'name' ? name(...rest) : verb === 'relay' ? await relay(...rest) : verb === 'test' ? await test() : 'pair <address> <code> | costume [chat|<part of a path> <costume>|off] | name [<part of a path> <name>|off] | relay <address> | test')
 }

@@ -1,10 +1,10 @@
-# ClaudOD
+# ClawdOD
 
-**Claude On Deck**
+**Clawd On Deck**
 
 Clawd lives on your phone's lock screen. When Claude Code needs you and you have left your computer, he peeks up from the bottom of the screen, looks around and knocks on the glass.
 
-> **Early version (0.5.0).** The visits work on a Galaxy Z Fold, the only phone they have been tried on so far. The stand is new and has only been tested on a computer.
+> **Early version (0.6.0).** The visits work on a Galaxy Z Fold, the only phone they have been tried on so far. The stand is new and has only been tested on a computer.
 
 ## What he does
 
@@ -66,10 +66,10 @@ The screen stays on while something goes on, or on a charger. Asleep he is dim, 
 1. Build the app (below), install it, and follow its three steps.
 2. In Claude Code on the computer:
    ```
-   /plugin install claudod --marketplace real-CAK3D/ClaudOD
+   /plugin install clawdod --marketplace real-CAK3D/ClaudOD
    ```
-3. Press **Pair a computer** in the app and type what it shows, such as `/claudod:pair 100.x.y.z 123456`.
-4. `/claudod:test` sends him over.
+3. Press **Pair a computer** in the app and type what it shows, such as `/clawdod:pair 100.x.y.z 123456`.
+4. `/clawdod:test` sends him over.
 
 You can pair more than one computer: do the same on each. He then says which one a chat is on, and each can be forgotten by itself.
 
@@ -78,8 +78,8 @@ You can pair more than one computer: do the same on each. He then says which one
 He wears what your Clawd wears: costumes in the format of [CAK3D_Claude](https://github.com/real-CAK3D/CAK3D_Claude), from `~/.claude/cak3d-clawd/costumes`. Pick one for a single chat, from within it, or for a project, by a part of its folder's path:
 
 ```
-/claudod:costume chat pack/name
-/claudod:costume my-project pack/name
+/clawdod:costume chat pack/name
+/clawdod:costume my-project pack/name
 ```
 
 With `off` instead of a costume it is undone.
@@ -90,12 +90,31 @@ If you have CAK3D_Claude, you needn't do any of that: what you pick in its wardr
 
 Hold a Clawd to dress him for his chat or for the whole project, in a costume from your computers or in a hat, clothes and an extra of different ones. That counts on the phone only, and there it comes before all of the above.
 
+## Friends
+
+See each other's Clawds. A friend sees only the chats that you pick for them: the names of the chat and its project, his costume, and whether he works, waits or is done. Nothing of what is written, and nothing at all until you pick one.
+
+1. In the app, press "Friends", write what friends call you, and press "Invite a friend". The link is good for one person and one day.
+2. They open it on their phone and press "Accept".
+3. Your phone shows six digits. Ask them which ones they see. If they are the same, press "It is the same: be friends".
+
+"Stop all sharing" and "Remove" count at once.
+
+### The relay
+
+Messages go from phone to phone over a small relay, which one of you puts online. It fits in the free plan of Cloudflare. Who is invited needs none.
+
+1. In the folder `relay`: `npm install`, then `npx wrangler login`, which opens your browser, then `npx wrangler deploy`. It says the address.
+2. At once, in Claude Code: `/clawdod:relay <address>`. The first phone that comes gets in, and after that only who has an invitation.
+
+The messages are locked on your phone and opened on your friend's (P-256, HKDF, AES-GCM), so the relay can't read them. It can see that two mailboxes talk, when, and how much. What nobody fetched is thrown away after about an hour.
+
 ## Names
 
 A chat goes by the name it has in Claude Code, so rename it there if you like. A project goes by its folder, or by what you call it:
 
 ```
-/claudod:name my-project My Project
+/clawdod:name my-project My Project
 ```
 
 With `off` instead of a name it goes by its folder again. Anyone who sees your lock screen can read the names. Turn off **Words on the lock screen** in the app if you don't want that.

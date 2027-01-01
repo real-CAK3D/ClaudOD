@@ -21,8 +21,8 @@ class PeekActivity : Activity() {
         view.onOver = ::finish
         view.onElsewhere = { LinkService.current?.seen(); finish() }
         view.onFlicked = { LinkService.current?.flicked(); finish() }
-        view.onTapped = { LinkService.current?.seen(); unlock { LinkService.openClaude(this, it.open) } }
-        view.onHeld = { unlock { startActivity(CostumeActivity.intent(this, it)) } }
+        view.onTapped = { LinkService.current?.seen(); unlock { LinkService.openGuest(this, it) } }
+        view.onHeld = { unlock { LinkService.holdGuest(this, it) } }
         this.view = view
         setContentView(view)
     }

@@ -1,0 +1,12 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "clawdod-relay",
+  "main": "relay.mjs",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  // Nothing about who talks to whom is written down.
+  "observability": { "enabled": false },
+  "durable_objects": { "bindings": [{ "name": "BOX", "class_name": "Box" }, { "name": "DOOR", "class_name": "Door" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Box", "Door"] }]
+}

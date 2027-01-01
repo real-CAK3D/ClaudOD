@@ -12,7 +12,7 @@
     <uses-feature android:name="android.hardware.sensor.proximity" android:required="false"/>
     <uses-feature android:name="android.hardware.sensor.hinge_angle" android:required="false"/>
     <queries><package android:name="com.anthropic.claude"/></queries>
-    <application android:label="ClaudOD" android:icon="@drawable/ic_app" android:allowBackup="false" android:theme="@style/App">
+    <application android:label="ClawdOD" android:icon="@drawable/ic_app" android:allowBackup="false" android:theme="@style/App">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
@@ -28,6 +28,15 @@
         <activity android:name=".StandActivity" android:exported="true" android:theme="@style/Peek" android:launchMode="singleTask" android:resizeableActivity="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboardHidden|fontScale"/>
         <activity android:name=".CostumeActivity" android:exported="false" android:launchMode="singleTop" android:resizeableActivity="true"/>
+        <!-- An invitation opens this. It only asks: nothing happens until somebody presses "Accept". -->
+        <activity android:name=".FriendsActivity" android:exported="true" android:launchMode="singleTask" android:resizeableActivity="true" android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="clawdod" android:host="friend"/>
+            </intent-filter>
+        </activity>
         <service android:name=".LinkService" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Listens for the user's own computer, to show when it needs an answer"/>

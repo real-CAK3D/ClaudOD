@@ -6,15 +6,15 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { costumeFor, failing, fought, meaning, projectOf, testsIn, titleIn, pickedFor, sewn } from '../claudod.mjs'
+import { costumeFor, failing, fought, meaning, projectOf, testsIn, titleIn, pickedFor, sewn } from '../clawdod.mjs'
 
-const SCRIPT = fileURLToPath(new URL('../claudod.mjs', import.meta.url))
+const SCRIPT = fileURLToPath(new URL('../clawdod.mjs', import.meta.url))
 const sleep = ms => new Promise(done => setTimeout(done, ms))
 const until = async (what, ms = 8000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(40)) if (what()) return; assert.fail('it never happened') }
 
 /** A phone that writes down what it hears, and a computer that was last touched `idle` seconds ago. */
 async function world(idle) {
-  const home = mkdtempSync(join(tmpdir(), 'claudod-'))
+  const home = mkdtempSync(join(tmpdir(), 'clawdod-'))
   const [heard, lives, stand, closets] = [[], [], { isOn: false }, []]
   const phone = createServer(async (q, a) => {
     let text = ''; for await (const part of q) text += part
@@ -105,6 +105,11 @@ test('what a chat is called, by its file if it is not running', async () => {
   assert.equal(titleIn(rows), 'Mine'); assert.equal(titleIn(rows.slice(rows.indexOf('\n') + 1)), 'New'); assert.equal(titleIn(''), undefined)
   const w = await world(100); const file = join(w.home, 't.jsonl'); writeFileSync(file, 'x'.repeat(2_000_000) + '\n' + rows)
   await w.hook({ hook_event_name: 'UserPromptSubmit', session_id: 'other', transcript_path: file }); assert.equal(w.lives[0].title, 'Mine'); w.end()
+})
+test('a relay has to be a safe address', async () => {
+  const w = await world(0)
+  const say = url => w.run(['relay', url])
+  assert.match(await say('http://x.example'), /not the address/); assert.match(await say('https://x.example/path'), /not the address/); w.end()
 })
 test('the phone gets the costumes once, and again when they change', async () => {
   const w = await world(100)
