@@ -7,26 +7,24 @@ import android.os.Bundle
 
 /** Him on the lock screen. It never unlocks anything: only you do, after a tap on him. */
 class PeekActivity : Activity() {
-    private var costume: Costume = Costume.NONE
+    var view: ClawdView? = null; private set
 
     override fun onCreate(b: Bundle?) { super.onCreate(b); current = this; play(intent) }
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); play(i) }
 
     private fun play(i: Intent) {
-        costume = Costume.parse(i.getStringExtra("costume")) ?: Costume.NONE
-        show(Scene.entries.firstOrNull { it.name == i.getStringExtra("scene") } ?: return finish(), i.getBooleanExtra("calm", false))
-    }
-    private fun show(scene: Scene, calm: Boolean = false) {
-        val view = ClawdView(this, scene, costume, Prefs(this).showsWords, calm)
+        val guests = Guest.unpack(i.getStringExtra("guests")).ifEmpty { return finish() }
+        val view = ClawdView(this, guests, Prefs(this).showsWords, i.getBooleanExtra("calm", false))
+        view.isQuiet = i.getBooleanExtra("quiet", false)
         view.setBackgroundColor(0xFF000000.toInt())
         view.onKnock = { LinkService.current?.buzz() }
         view.onOver = ::finish
-        view.onElsewhere = ::finish
+        view.onElsewhere = { LinkService.current?.seen(); finish() }
         view.onFlicked = { LinkService.current?.flicked(); finish() }
-        view.onTapped = ::unlock
+        view.onTapped = { LinkService.current?.seen(); unlock() }
+        this.view = view
         setContentView(view)
     }
-    fun thanks() = show(Scene.THANKS)
 
     private fun unlock() {
         val km = getSystemService(KeyguardManager::class.java)

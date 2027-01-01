@@ -1,17 +1,18 @@
 // Tells ClaudOD on your phone when Claude needs you. No dependencies. It sends the kind of thing that happened, a scrambled id, the
-// costume for the project and how many tests fail, and nothing else: not what Claude or you wrote, not the project's name, not its folder.
+// costume, the names of the project and the chat, and how many tests fail, and nothing else: not what Claude or you wrote, not the folder.
 import { createHash } from 'node:crypto'
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const HOME = process.env.CLAUDOD_HOME ?? join(homedir(), '.claudod')
 const CONFIG = join(HOME, 'config.json')
 const WAITING = join(HOME, 'waiting')
-const COSTUMES = process.env.CLAUDOD_COSTUMES ?? join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'cak3d-clawd', 'costumes')
-const STORE = process.env.CLAUDOD_STORE ?? join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'plugins', 'store')
+const CLAUDE = process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude')
+const COSTUMES = process.env.CLAUDOD_COSTUMES ?? join(CLAUDE, 'cak3d-clawd', 'costumes')
+const STORE = process.env.CLAUDOD_STORE ?? join(CLAUDE, 'plugins', 'store')
 const PORT = 47621
 /** You are away from the computer after so many seconds without the mouse or keyboard, and back when it was touched this recently. */
 export const [AWAY, BACK] = [45, 4]
@@ -162,6 +163,43 @@ export function worn(session, folder) {
   return costumeNamed(chats?.[short(session ?? '')]?.wears) ?? costumeOf(pickedFor(closet, session, folder)) ?? costumeNamed(costumeFor(folder, costumes)) ?? costumeOf(closet.worn?.him)
 }
 
+// ---- What it is called ----
+
+/** One short line, for a small screen. */
+const line = (text, most) => { const one = typeof text === 'string' ? [...text.replace(/[\p{C}\s]+/gu, ' ').trim()] : []; return one.length === 0 ? undefined : one.length > most ? `${one.slice(0, most - 1).join('').trimEnd()}…` : one.join('') }
+/** What the project is called: what was set for a part of its path, or else its folder. Nothing for a folder that says nothing. */
+export function projectOf(folder = '', names = {}, home = homedir()) {
+  const set = costumeFor(folder, names)
+  if (set !== undefined) return line(set, 40)
+  // A worktree belongs to the project that it is in.
+  let at = folder.replace(/[\\/]\.claude[\\/]worktrees[\\/].*$/, '').replace(/[\\/]+$/, '')
+  for (let up = at; up !== dirname(up); up = dirname(up)) if (existsSync(join(up, '.git'))) { at = up; break }
+  const name = at.split(/[\\/]/).at(-1)
+  return slashes(at) === slashes(home) || /^([a-z]:)?$|^scratch-/i.test(name) ? undefined : line(name, 40)
+}
+/** The last name that Claude Code wrote down for a chat. One that you gave comes before one it made up. It repeats them, so the end of the file is enough. */
+export function titleIn(text) {
+  const last = type => { for (const row of text.split('\n').reverse()) if (row.startsWith(`{"type":"${type}"`)) try { return JSON.parse(row) } catch { /* Cut off. */ } }
+  return last('custom-title')?.customTitle ?? last('ai-title')?.aiTitle
+}
+function tail(file, most = 1_000_000) {
+  let open
+  try {
+    open = openSync(file, 'r'); const { size } = fstatSync(open); const part = Buffer.alloc(Math.min(size, most))
+    return part.toString('utf8', 0, readSync(open, part, 0, part.length, size - part.length))
+  } catch { return '' } finally { if (open !== undefined) closeSync(open) }
+}
+/** What the chat is called in Claude Code. Neither place is documented, so without them he does without. */
+function titleOf(session, transcript) {
+  const folder = join(CLAUDE, 'sessions')
+  const running = session === undefined || !existsSync(folder) ? [] : readdirSync(folder).filter(name => name.endsWith('.json')).map(name => read(join(folder, name))).filter(one => one?.sessionId === session && typeof one.name === 'string')
+  return line(running.sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0))[0]?.name ?? (transcript === undefined ? undefined : titleIn(tail(transcript))), 60)
+}
+/** Which chat this is, for the phone. */
+const who = ({ session, folder, transcript }) => ({
+  chat: short(session ?? '').slice(0, 12), costume: worn(session, folder), project: projectOf(folder, config().names), title: titleOf(session, transcript),
+})
+
 // ---- The phone ----
 
 async function post(address, path, body, token, patience = 6000) {
@@ -172,10 +210,10 @@ async function post(address, path, body, token, patience = 6000) {
   return { status: answer.status, body: await answer.json().catch(() => ({})) }
 }
 /** Tells the phone, and tries again if it is asleep or out of reach. */
-async function say(kind, id, { session, folder }, tries = 4) {
+async function say(kind, id, where, tries = 4) {
   const { phone, token } = config()
   if (!phone || !token) return 'not paired'
-  const body = { kind, id: short(id), costume: worn(session, folder) }
+  const body = { kind, id: short(id), ...who(where) }
   for (let i = 0; i < tries; i++) {
     if (i > 0) await sleep(4000 * i)
     try { const { status } = await post(phone, '/say', body, token); return status === 200 ? 'ok' : status === 401 ? 'refused' : `answered ${status}` } catch { /* Out of reach just now. */ }
@@ -197,7 +235,7 @@ async function live(e, is, patience = 3000) {
   // Written before it is asked, or many steps at once would all ask.
   save(stand.isOn)
   const boss = read(fileOf(`${sessionOf(e)}-boss`))
-  const body = { kind: 'live', id: sessionOf(e), is, costume: worn(e.session_id, e.cwd), ...(boss && { left: boss.left, most: boss.most }) }
+  const body = { kind: 'live', id: sessionOf(e), is, ...who(whereOf(e)), ...(boss && { left: boss.left, most: boss.most }) }
   try { save((await post(phone, '/say', body, token, patience)).body.stand === true) } catch { save(false) }
 }
 
@@ -218,7 +256,7 @@ function watchYou() {
 
 // ---- What happens then ----
 
-const whereOf = e => ({ session: e.session_id, folder: e.cwd })
+const whereOf = e => ({ session: e.session_id, folder: e.cwd, transcript: e.transcript_path })
 const fileOf = name => join(WAITING, name)
 const clean = () => { for (const name of existsSync(WAITING) ? readdirSync(WAITING) : []) try { if (Date.now() - statSync(fileOf(name)).mtimeMs > HOURS) rmSync(fileOf(name)) } catch { /* Gone already. */ } }
 const drop = name => { try { rmSync(fileOf(name)) } catch { /* It wasn't waiting. */ } }
@@ -320,6 +358,15 @@ function costume(part, ...rest) {
   save({ ...all, costumes: isOff ? others : { ...others, [part]: wears } })
   return isOff ? `There is nothing special for “${part}” any more.` : `In folders with “${part}” in their path he wears ${wears} on the phone.`
 }
+function name(part, ...rest) {
+  const all = config()
+  if (part === undefined) return [`Here the phone says: ${projectOf(process.cwd(), all.names) ?? 'no project'}, ${titleOf(HERE()) ?? 'no name for this chat'}`, ...Object.entries(all.names ?? {}).map(([where, what]) => `${where}: ${what}`)].join('\n')
+  const called = line(rest.join(' '), 40)
+  if (called === undefined) return 'What should it be called? Or off, to go by its folder again.'
+  const { [part]: _, ...others } = all.names ?? {}
+  save({ ...all, names: called === 'off' ? others : { ...others, [part]: called } })
+  return called === 'off' ? `“${part}” goes by its folder again.` : `Projects with “${part}” in their path are called ${called} on the phone.`
+}
 async function test() {
   const how = await say('done', `test ${Date.now()}`, { session: HERE(), folder: process.cwd() }, 1)
   return how === 'ok' ? 'Clawd is on his way to your phone.' : how === 'not paired' ? 'Not paired yet: press “Pair a computer” in the app.' : how === 'refused' ? 'The phone doesn’t know this computer any more. Pair them again.' : `The phone is ${how}.`
@@ -330,5 +377,5 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
   if (verb === 'hook') {
     // Whatever goes wrong here is never Claude's problem.
     try { let text = ''; for await (const part of process.stdin) text += part; await hook(JSON.parse(text)) } catch { /* Then he stays at home. */ }
-  } else console.log(verb === 'pair' ? await pair(...rest) : verb === 'costume' ? costume(...rest) : verb === 'test' ? await test() : 'pair <address> <code> | costume [chat|<part of a path> <costume>|off] | test')
+  } else console.log(verb === 'pair' ? await pair(...rest) : verb === 'costume' ? costume(...rest) : verb === 'name' ? name(...rest) : verb === 'test' ? await test() : 'pair <address> <code> | costume [chat|<part of a path> <costume>|off] | name [<part of a path> <name>|off] | test')
 }

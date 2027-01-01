@@ -95,6 +95,9 @@ class StandView(c: Context, private val clock: () -> Long = System::currentTimeM
         return true
     }
 
+    /** As much of it as fits. */
+    private fun short(s: String, wide: Float): String { val n = text.breakText(s, true, wide, null); return if (n >= s.length) s else s.take(max(0, n - 1)).trimEnd() + "…" }
+
     private fun drawShelf(g: Canvas, now: Long, t: Float, all: List<Chat>, shelf: Rect4, focus: Chat?) {
         paint.color = 0xFF141312.toInt(); g.drawRect(shelf.left.toFloat(), shelf.top.toFloat(), shelf.right.toFloat(), shelf.bottom.toFloat(), paint)
         for ((i, r) in seats(all.size, shelf).withIndex()) {
@@ -107,17 +110,18 @@ class StandView(c: Context, private val clock: () -> Long = System::currentTimeM
             }
             text.textSize = min(14 * d, inner.width() / 8)
             // Hat, a bubble in its place or not, and his legs.
-            val u = max(1f, floor(min(inner.width() / 40f, (inner.height() - text.textSize * 2.2f) / 33f)))
+            val u = max(1f, floor(min(inner.width() / 40f, (inner.height() - text.textSize * 3.5f) / 33f)))
             // In the middle of his seat, if that is higher than he needs.
-            val floor = inner.bottom - max(0f, inner.height() - 33 * u - text.textSize * 2.2f) / 2
+            val floor = inner.bottom - max(0f, inner.height() - 33 * u - text.textSize * 3.5f) / 2
             small.costume = wearing(c.costume); small.u = u
             val beat = t + i * 0.37f
             val jump = if (mood == Mood.ASK) 2 * hop((beat % 1.2f) / 0.35f) else if (mood == Mood.DONE) 2 * hop(beat * 2 % 1f) else 0f
-            small.left = round(inner.centerX() - 12 * u); small.top = round(floor - text.textSize * 1.9f - (20 + jump) * u)
+            small.left = round(inner.centerX() - 12 * u); small.top = round(floor - text.textSize * (if (c.name == null) 1.9f else 3.2f) - (20 + jump) * u)
             val types = mood == Mood.WORK
             small.draw(g, if (types) -1 + hop(beat * 3 % 1f) else 0f, if (types) -1 + hop((beat * 3 + 0.5f) % 1f) else if (mood == Mood.ASK) 6 + 2 * sin(beat * 12) else 0f, 0f, if (types) 2f else 0f,
                 when (mood) { Mood.ASLEEP -> Eyes.SHUT; Mood.DONE -> Eyes.HAPPY; Mood.FAIL -> Eyes.HURT; else -> if (beat % 3.7f in 1.4f..1.52f) Eyes.SHUT else Eyes.OPEN })
             if (mood == Mood.ASK) mark(g, inner.right - 16 * d, inner.top + 16 * d, 11 * d)
+            c.name?.let { text.alpha = 255; g.drawText(short(it, inner.width() - 12 * d), inner.centerX(), floor - text.textSize * 1.9f, text) }
             text.alpha = if (mood == Mood.ASK) 255 else 170
             g.drawText(when {
                 mood == Mood.ASK -> "Needs you"; boss != null && boss.left > 0 -> if (boss.left == 1) "1 test to go" else "${boss.left} tests to go"
@@ -170,6 +174,7 @@ class StandView(c: Context, private val clock: () -> Long = System::currentTimeM
         }
         text.textSize = min(20 * d, wide / 18); text.alpha = if (mood == Mood.ASK) 255 else 170
         g.drawText(says, a.left + wide / 2 + drift, top + 32 * d, text)
+        focus?.name?.let { text.textSize *= 0.8f; text.alpha = 200; g.drawText(short(it, wide * 0.9f), a.left + wide / 2 + drift, top + 32 * d + text.textSize * 1.5f, text) }
         g.restore()
         if (shelf != null) drawShelf(g, now, t, all, shelf, focus)
         if (all.size > 1) drawEye(g, crowd.othersAsk(now))
@@ -179,7 +184,7 @@ class StandView(c: Context, private val clock: () -> Long = System::currentTimeM
     /** As large as he fits: down to his chest, or all of him where there is room. */
     private fun alone(g: Canvas, now: Long, t: Float, a: Rect4, top: Float, wide: Float, high: Float, drift: Float) {
         val above = if (mood == Mood.ASK) 21f else 11f
-        val u = max(1f, floor(min(wide / 40f, (high - 40 * d) / (above + 12))))
+        val u = max(1f, floor(min(wide / 40f, (high - 60 * d) / (above + 12))))
         him.u = u
         val since = (now - petted) / 1000f
         val isGlad = since < 1.6f || mood == Mood.DONE

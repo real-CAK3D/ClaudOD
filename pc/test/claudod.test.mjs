@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { costumeFor, failing, fought, meaning, testsIn, pickedFor, sewn } from '../claudod.mjs'
+import { costumeFor, failing, fought, meaning, projectOf, testsIn, titleIn, pickedFor, sewn } from '../claudod.mjs'
 
 const SCRIPT = fileURLToPath(new URL('../claudod.mjs', import.meta.url))
 const sleep = ms => new Promise(done => setTimeout(done, ms))
@@ -27,11 +27,12 @@ async function world(idle) {
   writeFileSync(join(costumes, 'my', 'hat.json'), '{"name":"Hat","hat":{"picture":["rr"]}}')
   writeFileSync(join(costumes, 'my', 'Red Coat.json'), '{"name":"Coat","colors":{"s":"#111111"},"clothes":{"picture":["ss"],"sleeves":"s"}}')
   writeFileSync(join(costumes, 'my', 'crown.json'), '{"name":"Crown","colors":{"s":"#222222"},"hat":{"picture":["sr"]}}')
-  mkdirSync(join(home, 'store'))
+  mkdirSync(join(home, 'store')); mkdirSync(join(home, 'sessions'))
+  writeFileSync(join(home, 'sessions', '1.json'), '{"sessionId":"s","name":"Fix it"}')
   const picks = all => writeFileSync(join(home, 'store', 'cak3d-clawd_x-1.json'), JSON.stringify(all))
   const idleFile = join(home, 'idle'); writeFileSync(idleFile, String(idle))
   writeFileSync(join(home, 'config.json'), JSON.stringify({ phone: '127.0.0.1', token: 't', costumes: { secretproject: 'my/hat' } }))
-  const env = { ...process.env, CLAUDOD_HOME: home, CLAUDOD_COSTUMES: costumes, CLAUDOD_STORE: join(home, 'store'), CLAUDE_CODE_SESSION_ID: 's', CLAUDOD_PORT: String(phone.address().port), CLAUDOD_IDLE: idleFile, CLAUDOD_PACE: '50', CLAUDOD_LONG: '0' }
+  const env = { ...process.env, CLAUDOD_HOME: home, CLAUDOD_COSTUMES: costumes, CLAUDOD_STORE: join(home, 'store'), CLAUDE_CONFIG_DIR: home, CLAUDE_CODE_SESSION_ID: 's', CLAUDOD_PORT: String(phone.address().port), CLAUDOD_IDLE: idleFile, CLAUDOD_PACE: '50', CLAUDOD_LONG: '0' }
   const run = (args, input = '') => new Promise(done => { const p = spawn(process.execPath, [SCRIPT, ...args], { env }); let out = ''; p.stdout.on('data', d => (out += d)); p.on('exit', () => done(out.trim())); p.stdin.end(input) })
   const hook = e => run(['hook'], JSON.stringify({ session_id: 's', cwd: 'G:\\SecretProject\\app', ...e }))
   return { heard, lives, stand, picks, hook, run, home, touch: n => writeFileSync(idleFile, String(n)), end: () => phone.close(), waiting: () => (existsSync(join(home, 'waiting')) ? readdirSync(join(home, 'waiting')) : []) }
@@ -48,6 +49,7 @@ test('away from the computer: the phone hears of it, and that it was answered', 
   assert.equal(w.heard[0].id, w.heard[1].id)
   assert.equal(w.heard[0].by, 'Bearer t')
   assert.equal(w.heard[0].costume.name, 'Hat')
+  assert.equal(w.heard[0].project, 'app'); assert.equal(w.heard[0].title, 'Fix it'); assert.match(w.heard[0].chat, /^[0-9a-f]{12}$/)
   // Nothing of what it is about, nor where.
   assert.doesNotMatch(w.heard.map(one => one.text).join(), /hush|rm |Bash|secretproject|G:/i)
   assert.deepEqual(w.waiting(), [])
@@ -89,6 +91,20 @@ test('pairing keeps the token and the costumes', async () => {
   const kept = JSON.parse(readFileSync(join(w.home, 'config.json'), 'utf8'))
   assert.equal(kept.token, 't'); assert.equal(kept.costumes.secretproject, 'my/hat')
   assert.match(await w.run(['costume', 'x', '../../config']), /There is no costume/); w.end()
+})
+test('what a project is called', async () => {
+  assert.equal(projectOf('G:\\Work\\iaw-app\\.claude\\worktrees\\x-1'), 'iaw-app'); assert.equal(projectOf('/a/work/app/', { work: 'My  work' }), 'My work')
+  assert.equal(projectOf('/home/me', {}, '/home/me'), undefined); assert.equal(projectOf('/tmp/scratch-2026-01-01-ab'), undefined); assert.equal(projectOf('G:\\'), undefined); assert.equal(projectOf(undefined), undefined)
+  assert.equal([...projectOf(`/a/${'x'.repeat(99)}`)].length, 40)
+  const w = await world(100)
+  assert.match(await w.run(['name', 'SecretProject', 'The', 'App']), /called The App/)
+  await w.hook({ hook_event_name: 'UserPromptSubmit' }); assert.equal(w.lives[0].project, 'The App'); w.end()
+})
+test('what a chat is called, by its file if it is not running', async () => {
+  const rows = '{"type":"custom-title","customTitle":"Mine"}\n{"type":"ai-title","aiTitle":"Old"}\n{"type":"user","text":"{\\"type\\":\\"ai-title\\"}"}\n{"type":"ai-title","aiTitle":"New"}\n'
+  assert.equal(titleIn(rows), 'Mine'); assert.equal(titleIn(rows.slice(rows.indexOf('\n') + 1)), 'New'); assert.equal(titleIn(''), undefined)
+  const w = await world(100); const file = join(w.home, 't.jsonl'); writeFileSync(file, 'x'.repeat(2_000_000) + '\n' + rows)
+  await w.hook({ hook_event_name: 'UserPromptSubmit', session_id: 'other', transcript_path: file }); assert.equal(w.lives[0].title, 'Mine'); w.end()
 })
 test('a question is the same with its answers in it', () => {
   const ask = input => meaning({ hook_event_name: 'PreToolUse', session_id: 's', tool_name: 'AskUserQuestion', tool_input: input }).name

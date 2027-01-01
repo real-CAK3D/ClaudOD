@@ -4,7 +4,7 @@
 
 Clawd lives on your phone's lock screen. When Claude Code needs you and you have left your computer, he peeks up from the bottom of the screen, looks around and knocks on the glass.
 
-> **Early version (0.3.0).** The visits work on a Galaxy Z Fold, the only phone they have been tried on so far. The stand is new and has only been tested on a computer.
+> **Early version (0.4.0).** The visits work on a Galaxy Z Fold, the only phone they have been tried on so far. The stand is new and has only been tested on a computer.
 
 ## What he does
 
@@ -12,6 +12,8 @@ Clawd lives on your phone's lock screen. When Claude Code needs you and you have
 - **Claude is done:** a few hops and sparks, after work that took a minute or more.
 - **Something went wrong:** he walks in with a broken laptop.
 - **You answered:** if he is there, he waves and goes.
+
+He wears the costume of the chat he comes from and says its name, with the project above it. If several chats have something for you, a Clawd comes for each of them, all at once: first those that need you, then what was done in the last half hour, until you touch one of them or that chat goes on.
 
 Locked, he has the whole screen. While you use the phone he peeks into a corner instead, in one of three sizes. Tap him to open the Claude app, or flick him away.
 
@@ -21,7 +23,7 @@ Locked, he has the whole screen. While you use the phone he peeks into a corner 
 |---|---|
 | Knocks | at once, then after 25, 45 and 90 seconds |
 | No answer? You're busy | then after 10, 30 and 60 minutes |
-| After that | only a quiet notification stays |
+| After that | only a quiet notification stays, with the names |
 
 Flick him away and he goes straight to "busy". He waits out calls and Do Not Disturb, and in a pocket he only buzzes. If you'd rather, turn off **Be a pest**.
 
@@ -78,12 +80,22 @@ With `off` instead of a costume it is undone.
 
 If you have CAK3D_Claude, you needn't do any of that: what you pick in its wardrobe under **Costumes by folder and session** counts on the phone too. Only costumes from files can come along, not the ones that are built in. What counts first: the chat's own from here, the wardrobe's for the chat, the wardrobe's for the folder, the project's from here, and then what he wears everywhere.
 
+## Names
+
+A chat goes by the name it has in Claude Code, so rename it there if you like. A project goes by its folder, or by what you call it:
+
+```
+/claudod:name my-project My Project
+```
+
+With `off` instead of a name it goes by its folder again. Anyone who sees your lock screen can read the names. Turn off **Words on the lock screen** in the app if you don't want that.
+
 ## Privacy
 
-- The computer sends the phone four things: what kind of thing happened, a scrambled id, the costume, and how many tests fail. While he isn't on the stand, it only says that Claude began, needs you or is done. Never what you or Claude wrote, and not the project's name or folder.
+- The computer sends the phone what kind of thing happened, scrambled ids, the costume, the names of the project and the chat, and how many tests fail. While he isn't on the stand, it only says that Claude began, needs you or is done. Never what you or Claude wrote, except that Claude Code may name a chat after its first words, and not the folder's path.
 - It goes straight from one to the other over your own Tailscale network. There is no server and no tracking.
 - The phone listens on its Tailscale address only, and only to the computer you paired.
-- On the computer, the plugin looks at how long ago the mouse or keyboard was touched, not at what was pressed. When Claude runs tests, it looks for the number that failed, and keeps only that. It keeps scrambled ids of what is waiting in `~/.claudod`, the phone's address and key, and what he wears where. If you have CAK3D_Claude, it looks up in there what you picked for him to wear.
+- On the computer, the plugin looks at how long ago the mouse or keyboard was touched, not at what was pressed. When Claude runs tests, it looks for the number that failed, and keeps only that. It looks up the chat's name in Claude Code's own files, and takes nothing else from there. It keeps scrambled ids of what is waiting in `~/.claudod`, the phone's address and key, what he wears where, and what you call your projects. If you have CAK3D_Claude, it looks up in there what you picked for him to wear.
 - He never unlocks the phone and can't answer for you.
 
 ## Building

@@ -9,7 +9,7 @@ data class Boss(val left: Int, val most: Int)
 data class Blow(val at: Long, val fixed: Int)
 
 /** One chat, as it was last heard of. `step` is when Claude last did something, which has him swing at the boss. */
-class Chat(val id: String, val state: String, val at: Long, val costume: String?, private val foe: Boss?, val blow: Blow?, val step: Long) {
+class Chat(val id: String, val state: String, val at: Long, val costume: String?, private val foe: Boss?, val blow: Blow?, val step: Long, val name: String? = null) {
     /** Nothing was heard of it for so long that it must be over, such as after a computer was switched off. */
     val isStale: (Long) -> Boolean = { now -> now - at >= when (state) { "work" -> Crowd.WORKS; "ask" -> Crowd.ASKS; else -> Crowd.STAYS } }
     fun boss(now: Long): Boss? = foe?.takeIf { now - at < Crowd.WORKS && (it.left > 0 || now - (blow?.at ?: 0) < Crowd.FALLS) }
@@ -32,13 +32,13 @@ class Crowd {
     var picked: String? = null; private set
     private var front: String? = null
 
-    fun hear(id: String, news: News, costume: String?, now: Long) {
+    fun hear(id: String, news: News, costume: String?, now: Long, name: String? = null) {
         if (news.state == "gone") { chats.remove(id); if (picked == id) picked = null; return }
         val was = chats[id]
         val boss = news.left?.let { Boss(it, news.most ?: maxOf(1, it)) }
         val blow = if (boss != null && was?.left != null && boss.left != was.left) Blow(now, was.left!! - boss.left) else was?.blow
         // A chat keeps its place, so that nobody changes seats. A beaten boss that was never there is none.
-        chats[id] = Chat(id, news.state, now, costume, if (boss?.left == 0 && was?.left == null) null else boss, blow, if (news.state == "work") now else was?.step ?: 0)
+        chats[id] = Chat(id, news.state, now, costume, if (boss?.left == 0 && was?.left == null) null else boss, blow, if (news.state == "work") now else was?.step ?: 0, name ?: was?.name)
         while (chats.size > 50) chats.remove(chats.values.filter { it.id != picked }.minBy { it.at }.id)
     }
     /** Somebody is there. */

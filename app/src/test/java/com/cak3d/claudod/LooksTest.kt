@@ -31,7 +31,7 @@ class LooksTest {
         File("build/shots").mkdirs(); FileOutputStream("build/shots/$name.png").use { b.compress(Bitmap.CompressFormat.PNG, 90, it) }
         return b
     }
-    private fun StandView.say(state: String, costume: Int, left: Int? = null, most: Int? = left, at: Long = start, id: String = "a") = crowd.hear(id, News(state, left, most), wardrobe.getOrNull(costume), at)
+    private fun StandView.say(state: String, costume: Int, left: Int? = null, most: Int? = left, at: Long = start, id: String = "a") = crowd.hear(id, News(state, left, most), wardrobe.getOrNull(costume), at, names.getOrNull(id[0] - 'a')?.second)
 
     @Test fun moods() {
         val clay = Costume.CLAY
@@ -70,5 +70,40 @@ class LooksTest {
             v.tap(1080 - 80f, 2520 - 80f); assertEquals(true, said); assertTrue(v.isAlone)
         }
         shot("bent-hidden", 2208, 1840) { it.five(); it.crowd.pick("c"); it.isAlone = true; it.isBent = true }
+    }
+
+    private val names = listOf("Corner Shop" to "Fix the missing receipts and refunds", "Corner Shop" to "Opening hours", "Weather" to "Snow on the hill", "Stars" to "Is there a way to have all of the planets turn at the speed they really do", "Sleigh" to "Lists & gifts", "Arcade" to "Laser sound", "App" to "Seven", "App" to "Eight")
+    private fun guest(i: Int, scene: Scene) = Guest("$i", scene, wardrobe.getOrNull(i % 5), names[i].first, names[i].second)
+    /** A visit as it is after so many milliseconds, on what would be behind it. */
+    private fun visit(name: String, w: Int, h: Int, guests: List<Guest>, corner: Corner? = null, words: Boolean = true, at: Long = 4000, meanwhile: (ClawdView) -> Unit = {}): ClawdView {
+        var now = 1000L
+        val view = ClawdView(RuntimeEnvironment.getApplication(), guests, words, most = corner?.pixel) { now }
+        fun size() { val (a, b) = if (corner == null) w to h else view.cornerSize(); view.measure(View.MeasureSpec.makeMeasureSpec(a, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(b, View.MeasureSpec.EXACTLY)); view.layout(0, 0, a, b) }
+        size(); view.draw(Canvas(Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)))
+        now += 1000; meanwhile(view); size(); view.draw(Canvas(Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)))
+        now += at - 1000
+        val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); val g = Canvas(b)
+        if (corner != null) { g.drawColor(0xFFDDE6EE.toInt()); g.translate((w - view.width).toFloat(), (h - view.height).toFloat()) } else g.drawColor(0xFF000000.toInt())
+        view.draw(g); File("build/shots").mkdirs(); FileOutputStream("build/shots/$name.png").use { b.compress(Bitmap.CompressFormat.PNG, 90, it) }
+        return view
+    }
+    @Test fun visits() {
+        val three = listOf(guest(0, Scene.NEED), guest(1, Scene.DONE), guest(2, Scene.FAIL))
+        visit("visit-one", 1080, 2520, three.take(1)); visit("visit-two", 1080, 2520, three.take(2)); visit("visit-three", 1080, 2520, three)
+        visit("visit-plain", 1080, 2520, listOf(Guest("x", Scene.NEED))); visit("visit-nowords", 1080, 2520, three, words = false)
+        visit("visit-eight", 1080, 2520, List(8) { guest(it, if (it == 7) Scene.NEED else Scene.DONE) })
+        visit("visit-inner", 2208, 1840, three); visit("visit-inner-one", 2208, 1840, listOf(guest(3, Scene.NEED))); visit("visit-wide", 2520, 1080, three)
+        for (size in Corner.entries) visit("corner-${size.name.lowercase()}", 1080, 900, three, size)
+        visit("corner-one", 1080, 900, listOf(guest(3, Scene.NEED)), Corner.SMALL)
+        visit("corner-joined", 1080, 900, three.take(1), Corner.SMALL) { assertTrue(it.join(listOf(guest(0, Scene.NEED), guest(4, Scene.NEED)), false)) }
+    }
+    @Test fun `knocks are felt, unless it is only news`() {
+        for (quiet in listOf(false, true)) {
+            var now = 1000L; var felt = 0
+            val v = ClawdView(RuntimeEnvironment.getApplication(), listOf(guest(0, Scene.NEED), guest(1, Scene.DONE)), true) { now }
+            v.isQuiet = quiet; v.onKnock = { felt++ }; v.layout(0, 0, 1080, 2520)
+            repeat(300) { v.draw(Canvas(Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888))); now += 33 }
+            assertEquals(if (quiet) 0 else 2, felt); assertFalse(v.join(listOf(guest(2, Scene.NEED)), false))
+        }
     }
 }

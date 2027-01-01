@@ -21,7 +21,8 @@ class LinkService : Service() {
     private lateinit var prefs: Prefs
     private lateinit var wake: PowerManager.WakeLock
     private lateinit var link: Link
-    private var overlay: View? = null
+    private val party = Party()
+    private var overlay: ClawdView? = null
     private var lockTries = 0
 
     private val network = object : ConnectivityManager.NetworkCallback() {
@@ -39,7 +40,7 @@ class LinkService : Service() {
         wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "claudod:visit").apply { setReferenceCounted(false) }
         getSystemService(NotificationManager::class.java).apply {
             createNotificationChannel(NotificationChannel("link", "Listening", NotificationManager.IMPORTANCE_MIN))
-            createNotificationChannel(NotificationChannel("need", "Claude needs you", NotificationManager.IMPORTANCE_LOW))
+            createNotificationChannel(NotificationChannel("need", "News from Claude", NotificationManager.IMPORTANCE_LOW))
         }
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         startForeground(1, Notification.Builder(this, "link").setSmallIcon(R.drawable.ic_note).setContentTitle("Clawd is listening")
@@ -61,7 +62,7 @@ class LinkService : Service() {
     override fun onDestroy() {
         getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network)
         handler.removeCallbacksAndMessages(null)
-        alarm(null); hideOverlay(); link.close(); note(false)
+        alarm(null); hideOverlay(); link.close(); getSystemService(NotificationManager::class.java).cancel(2)
         if (wake.isHeld) wake.release()
         current = null
         super.onDestroy()
@@ -72,27 +73,34 @@ class LinkService : Service() {
 
     // ---- What he hears ----
 
-    private fun hear(s: Said) {
+    internal fun hear(s: Said) {
         val now = System.currentTimeMillis()
         pester.isPest = prefs.isPest
+        fun guest(scene: Scene) = Guest(s.chat, scene, s.costume, s.project, s.title)
         when (s.kind) {
-            "need" -> { pester.need(s.id, s.costume, now); note(true); schedule() }
-            "clear" -> if (pester.answered(s.id)) {
-                note(false); schedule()
-                // He is only seen to be glad if he was there anyway.
+            "need" -> { party.forget(s.chat); pester.need(s.id, guest(Scene.NEED), now); note(); schedule() }
+            "clear" -> {
+                pester.answered(s.id); note(); schedule()
                 StandActivity.current?.look()
-                if (overlay != null) show(Scene.THANKS, s.costume) else PeekActivity.current?.thanks()
+                // He is only seen to be glad if he was there anyway, and that chat asks nothing else.
+                if (pester.guests.none { it.chat == s.chat }) { overlay?.thanks(s.chat); PeekActivity.current?.view?.thanks(s.chat) }
             }
-            "live" -> { crowd.hear(s.id, s.news ?: return, s.costume, now); StandActivity.current?.look() }
-            "done", "fail" -> if (prefs.showsDone && !isAsking) show(if (s.kind == "done") Scene.DONE else Scene.FAIL, s.costume)
+            "live" -> {
+                crowd.hear(s.id, s.news ?: return, s.costume, now, s.title ?: s.project)
+                if (s.news.state == "work" || s.news.state == "gone") { party.forget(s.chat); note() }
+                StandActivity.current?.look()
+            }
+            "done", "fail" -> if (prefs.showsDone) {
+                party.finish(guest(if (s.kind == "done") Scene.DONE else Scene.FAIL), now); note()
+                // Who waits comes along, without a knock: that has its own times.
+                val asks = if (isBadMoment()) emptyList() else pester.guests
+                show(party.guests(asks, now), calm = true, quiet = true)
+            }
         }
     }
 
-    /** Whether he is there right now to say that Claude needs you. Other news doesn't push that away. */
-    private val isAsking get() = pester.waiting && (overlay != null || PeekActivity.current != null)
-
     /** Also what the buttons in the app do. */
-    fun show(scene: Scene, costume: String?) { lockTries = 0; whenClear { if (it) present(scene, costume) } }
+    fun show(guests: List<Guest>, calm: Boolean = false, quiet: Boolean = false) { lockTries = 0; whenClear { if (it) present(guests, calm, quiet) } }
 
     // ---- When he comes by ----
 
@@ -113,13 +121,14 @@ class LinkService : Service() {
     private fun visit() {
         val now = System.currentTimeMillis()
         pester.forgetOld(now)
-        val ask = pester.latest ?: return note(false)
+        note()
+        if (!pester.waiting) return
         if ((pester.due ?: return) > now + 500) return schedule()
         if (isBadMoment()) { pester.later(now, if (inCall()) 60_000 else 10 * 60_000); return schedule() }
         val calm = pester.tookTheHint
         pester.came(now); schedule()
         lockTries = 0
-        whenClear { clear -> if (clear) present(Scene.NEED, ask.costume, calm) else buzz() }
+        whenClear { clear -> if (clear) present(party.guests(pester.guests, now), calm, false) else buzz() }
     }
 
     private fun inCall() = getSystemService(AudioManager::class.java).mode != AudioManager.MODE_NORMAL
@@ -144,40 +153,48 @@ class LinkService : Service() {
 
     // ---- Where he is seen ----
 
-    private fun present(scene: Scene, costume: String?, calm: Boolean = false) {
-        if (!Settings.canDrawOverlays(this)) return
+    private fun present(guests: List<Guest>, calm: Boolean, quiet: Boolean) {
+        if (!Settings.canDrawOverlays(this) || guests.isEmpty()) return
         val km = getSystemService(KeyguardManager::class.java)
         val isLit = getSystemService(PowerManager::class.java).isInteractive
         // On the stand he is there already.
-        StandActivity.current?.let { it.show(scene, costume); if (scene == Scene.NEED) buzz(); return }
-        if (isLit && !km.isKeyguardLocked) return overApps(scene, costume, calm)
+        StandActivity.current?.let { it.show(guests[0].scene, guests[0].costume); if (!quiet && guests[0].scene == Scene.NEED) buzz(); return }
+        // Who is there already goes on, and the others join him.
+        if (isLit && (overlay ?: PeekActivity.current?.view)?.join(guests, quiet) == true) return
+        if (isLit && !km.isKeyguardLocked) return overApps(guests, calm, quiet)
         // Lighting the screen before the lock has closed would leave the phone unlocked, so wait for it.
         if (!isLit && km.isDeviceSecure && !km.isDeviceLocked) {
-            if (++lockTries < 30) handler.postDelayed({ if (scene != Scene.NEED || pester.waiting) present(scene, costume, calm) }, 500)
+            if (++lockTries < 30) handler.postDelayed({ if (guests.any { it.scene != Scene.NEED } || pester.waiting) present(guests, calm, quiet) }, 500)
             return
         }
-        startActivity(Intent(this, PeekActivity::class.java).putExtra("scene", scene.name).putExtra("costume", costume).putExtra("calm", calm)
+        startActivity(Intent(this, PeekActivity::class.java).putExtra("guests", Guest.pack(guests)).putExtra("calm", calm).putExtra("quiet", quiet)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
     }
 
-    private fun overApps(scene: Scene, costume: String?, calm: Boolean) {
+    private fun overApps(guests: List<Guest>, calm: Boolean, quiet: Boolean) {
         hideOverlay()
-        val d = resources.displayMetrics.density
-        val view = ClawdView(this, scene, Costume.parse(costume) ?: Costume.NONE, words = false, isCalm = calm, most = prefs.corner.pixel)
+        val view = ClawdView(this, guests, words = true, isCalm = calm, most = prefs.corner.pixel)
+        view.isQuiet = quiet
         view.onKnock = ::buzz
         view.onOver = ::hideOverlay
-        view.onTapped = { hideOverlay(); openClaude(this) }
-        view.onElsewhere = ::hideOverlay
+        view.onTapped = { hideOverlay(); seen(); openClaude(this) }
+        view.onElsewhere = { hideOverlay(); seen() }
         view.onFlicked = { hideOverlay(); flicked() }
-        val at = WindowManager.LayoutParams((WIDE * prefs.corner.pixel * d).toInt(), (HIGH * prefs.corner.pixel * d).toInt(), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+        val at = WindowManager.LayoutParams(0, 0, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.TRANSLUCENT)
+        fun size() = view.cornerSize().let { (w, h) -> at.width = w; at.height = h }
+        size()
         at.gravity = Gravity.BOTTOM or Gravity.END
-        at.x = (10 * d).toInt()
-        try { getSystemService(WindowManager::class.java).addView(view, at); overlay = view } catch (_: Exception) { overlay = null }
+        at.x = (10 * resources.displayMetrics.density).toInt()
+        val wm = getSystemService(WindowManager::class.java)
+        view.onGrown = { size(); try { wm.updateViewLayout(view, at) } catch (_: Exception) {} }
+        try { wm.addView(view, at); overlay = view } catch (_: Exception) { overlay = null }
     }
     private fun hideOverlay() { overlay?.let { try { getSystemService(WindowManager::class.java).removeView(it) } catch (_: Exception) {} }; overlay = null }
 
-    fun flicked() { pester.flicked(System.currentTimeMillis()); schedule() }
+    fun flicked() { pester.flicked(System.currentTimeMillis()); schedule(); seen() }
+    /** Somebody touched him, so what is done is known. */
+    fun seen() { party.seen(); note() }
 
     fun buzz() {
         if (!prefs.buzzes) return
@@ -185,12 +202,17 @@ class LinkService : Service() {
             VibrationAttributes.createForUsage(VibrationAttributes.USAGE_NOTIFICATION))
     }
 
-    private fun note(isNeeded: Boolean) {
+    /** A quiet one stays for whoever waits, and for a while for who is done. */
+    private fun note() {
         val nm = getSystemService(NotificationManager::class.java)
-        if (!isNeeded) return nm.cancel(2)
+        val all = party.guests(pester.guests, System.currentTimeMillis()).map { if (prefs.showsWords) it else it.copy(project = null, title = null) }
+        val first = all.firstOrNull() ?: return nm.cancel(2)
         val open = PendingIntent.getActivity(this, 2, claude(this) ?: Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        nm.notify(2, Notification.Builder(this, "need").setSmallIcon(R.drawable.ic_note).setContentTitle("Claude needs you")
-            .setContentText("Something is waiting for your answer").setVisibility(Notification.VISIBILITY_PUBLIC).setContentIntent(open).setAutoCancel(true).build())
+        val b = Notification.Builder(this, "need").setSmallIcon(R.drawable.ic_note).setVisibility(Notification.VISIBILITY_PUBLIC).setContentIntent(open).setAutoCancel(true).setOnlyAlertOnce(true)
+        if (all.size == 1) b.setContentTitle(first.says).setContentText(first.project.takeIf { first.title != null } ?: if (first.scene == Scene.NEED) "Something is waiting for your answer" else null)
+        else b.setContentTitle("News from ${all.size} chats").setContentText(all.joinToString(", ") { it.says }).setStyle(Notification.InboxStyle().also { s -> all.take(6).forEach { s.addLine(it.says) } })
+        if (!pester.waiting) b.setTimeoutAfter(Party.KEEPS)
+        nm.notify(2, b.build())
     }
 
     companion object {

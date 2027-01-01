@@ -8,7 +8,7 @@ import java.security.SecureRandom
 import java.util.concurrent.TimeUnit
 
 /** What the computer said. */
-data class Said(val kind: String, val id: String, val costume: String?, val news: News? = null)
+data class Said(val kind: String, val id: String, val costume: String?, val news: News? = null, val chat: String = id, val project: String? = null, val title: String? = null)
 
 /** What goes on in a chat, for him on the stand: what `state` it is in, and how many tests fail and did at most, if it has a boss. */
 data class News(val state: String, val left: Int?, val most: Int?)
@@ -99,7 +99,8 @@ class Link(private val pairing: Pairing, private val token: () -> String?, priva
             if (left != null && (most == null || left !in 0..99_999 || most !in maxOf(1, left)..99_999)) return bad
             News(state, left, most.takeIf { left != null })
         }
-        said(Said(kind, id, o.optJSONObject("costume")?.toString(), news))
+        val (chat, project, title) = listOf("chat", "project", "title").map { Guest.tidy(o.opt(it) as? String) }
+        said(Said(kind, id, o.optJSONObject("costume")?.toString(), news, chat ?: id, project, title))
         // So that the computer needn't tell of every step while nobody sees him.
         return "200 OK" to "{\"ok\":true,\"stand\":${onStand()}}"
     }

@@ -42,7 +42,7 @@ class MainActivity : Activity() {
 
     private fun fill() {
         list.removeAllViews()
-        list.addView(ClawdView(this, Scene.NEED, Costume.NONE, words = false, loops = true), LinearLayout.LayoutParams(-1, dp(170)))
+        list.addView(ClawdView(this, listOf(Guest("me", Scene.NEED)), words = false, loops = true), LinearLayout.LayoutParams(-1, dp(170)))
         words("ClaudOD", 28f, PAPER); words("Claude On Deck", 17f, CLAY); words("Clawd comes by when Claude needs you.", 15f, SOFT)
 
         val mayNotify = checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED || Build.VERSION.SDK_INT < 33
@@ -78,17 +78,17 @@ class MainActivity : Activity() {
         toggle("Be a pest", prefs.isPest, "Knocks four times in under three minutes. If you don’t answer you’re busy, so then he waits 10, 30 and 60 minutes. Off: he knocks once before he waits.") { prefs.isPest = it }
         toggle("Show when Claude is done", prefs.showsDone, "After work that took a minute or more.") { prefs.showsDone = it }
         toggle("Vibrate", prefs.buzzes) { prefs.buzzes = it }
-        toggle("Words on the lock screen", prefs.showsWords, "Only “Claude needs you”, never what it is about.") { prefs.showsWords = it }
+        toggle("Words on the lock screen", prefs.showsWords, "The names of the project and the chat, and whether it needs you or is done. Anyone who sees the phone can read them. Off: only his costume tells.") { prefs.showsWords = it }
 
         words("His size in the corner while you use the phone", 16f, PAPER)
-        for (size in Corner.entries) button((if (prefs.corner == size) "✓ " else "") + size.label) { prefs.corner = size; fill(); LinkService.current?.show(Scene.DONE, null) }
+        for (size in Corner.entries) button((if (prefs.corner == size) "✓ " else "") + size.label) { prefs.corner = size; fill(); LinkService.current?.show(listOf(Guest("try", Scene.DONE, title = "Your chat", project = "Project"))) }
 
         section("Try him")
         words("Press one. He comes in eight seconds: on the lock screen if you lock the phone, otherwise in the corner.", 14f, SOFT)
-        for ((name, scene) in listOf("Claude needs you" to Scene.NEED, "Claude is done" to Scene.DONE, "Something failed" to Scene.FAIL)) button(name) {
+        for ((name, scene) in listOf("Claude needs you" to listOf(Scene.NEED), "Claude is done" to listOf(Scene.DONE), "Something failed" to listOf(Scene.FAIL), "Three chats at once" to listOf(Scene.NEED, Scene.DONE, Scene.FAIL))) button(name) {
             val service = LinkService.current
             if (service == null || !mayShow) Toast.makeText(this, "Turn him on and let him appear on top first", Toast.LENGTH_LONG).show()
-            else Handler(Looper.getMainLooper()).postDelayed({ service.show(scene, null) }, 8000)
+            else Handler(Looper.getMainLooper()).postDelayed({ service.show(scene.mapIndexed { i, one -> Guest("try$i", one, title = "Chat ${i + 1}", project = "Project") }) }, 8000)
         }
         words("A fan project, not made or endorsed by Anthropic. Clawd is Anthropic’s mascot. His looks here come from busy-clawd by samyin999 (MIT).", 12f, SOFT)
     }

@@ -5,7 +5,7 @@ package com.cak3d.claudod
  * less and less, until he only leaves a quiet notification. Times are in milliseconds, and nothing in here knows Android.
  */
 class Pester(var isPest: Boolean = true) {
-    data class Ask(val id: String, val costume: String?, val since: Long)
+    data class Ask(val id: String, val guest: Guest?, val since: Long)
 
     private val asks = LinkedHashMap<String, Ask>()
     /** How many times he has come by for what is waiting now. */
@@ -14,7 +14,8 @@ class Pester(var isPest: Boolean = true) {
     var due: Long? = null; private set
 
     val waiting: Boolean get() = asks.isNotEmpty()
-    val latest: Ask? get() = asks.values.lastOrNull()
+    /** Who waits, the latest last. */
+    val guests: List<Guest> get() = asks.values.mapNotNull { it.guest }
     /** Whether he has understood that you are busy. */
     val tookTheHint: Boolean get() = visits >= hintAt
 
@@ -22,10 +23,10 @@ class Pester(var isPest: Boolean = true) {
     private val hintAt: Int get() = if (isPest) PEST_VISITS else 1
 
     /** Claude needs an answer. Something new while he is keeping away brings him by once, and does not make him a pest again. */
-    fun need(id: String, costume: String?, now: Long) {
+    fun need(id: String, guest: Guest?, now: Long) {
         if (id in asks) return
         if (asks.isEmpty()) visits = 0
-        asks[id] = Ask(id, costume, now)
+        asks[id] = Ask(id, guest, now)
         due = now
     }
 
